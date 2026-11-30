@@ -1,4 +1,4 @@
-# SÉCU’APN — Render + Turso
+# SÉCU’APN — Render + Turso — version 1.1.1
 
 Application web progressive pour la bibliothèque collaborative de sécurité des activités de pleine nature.
 
@@ -8,6 +8,10 @@ Application web progressive pour la bibliothèque collaborative de sécurité de
 - **Render** : hébergement de l’application React/Vite + API Express, déploiement automatique à chaque mise à jour de `main`.
 - **Turso** : base de données SQL (libSQL/SQLite) distante.
 - **Disque persistant Render** : stockage des fichiers PDF déposés. Le disque ne contient pas la base de données.
+
+## Correctif 1.1.1
+
+- Ajout de la dépendance `lucide-react` utilisée par l’interface, absente de la version 1.1.0 et à l’origine de l’échec Vite `Rollup failed to resolve import`.
 
 ## Fonctions présentes dans ce socle
 
