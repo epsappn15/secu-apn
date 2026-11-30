@@ -8,7 +8,7 @@ if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
   throw new Error('TURSO_DATABASE_URL et TURSO_AUTH_TOKEN doivent être configurés avant de démarrer SÉCU’APN.');
 }
 
-export const turso = createClient({ url: databaseUrl, authToken, intMode: 'number' });
+export const turso = createClient({ url: databaseUrl, authToken });
 
 function adaptSql(sql) {
   return String(sql)
