@@ -1,55 +1,95 @@
-# SÉCU'APN — Render Edition v1.0
+# SÉCU’APN — Render + Turso
 
-Architecture autonome : React/PWA + API Express/Node.js + PostgreSQL sur Render.
+Application web progressive pour la bibliothèque collaborative de sécurité des activités de pleine nature.
 
-## Fonctionnalités présentes dans ce socle
-- Application responsive et manifest PWA.
+## Architecture retenue
+
+- **GitHub** : dépôt du code source (`epsappn15/secu-apn`).
+- **Render** : hébergement de l’application React/Vite + API Express, déploiement automatique à chaque mise à jour de `main`.
+- **Turso** : base de données SQL (libSQL/SQLite) distante.
+- **Disque persistant Render** : stockage des fichiers PDF déposés. Le disque ne contient pas la base de données.
+
+## Fonctions présentes dans ce socle
+
+- Interface responsive et PWA installable.
 - API Node/Express et contrôle de santé `/api/health`.
-- Inscription libre avec statut `pending`.
-- Connexion par mot de passe hashé et session stockée en PostgreSQL.
-- Rôles éducateur, modérateur, administrateur.
+- Inscription avec compte en attente de validation.
+- Connexion avec mot de passe hashé et sessions conservées dans Turso.
+- Rôles éducateur, modérateur et administrateur.
 - Dépôt PDF (20 Mo par défaut) par les comptes validés.
 - Modération : publier, demander une correction ou refuser.
 - Bibliothèque publique limitée aux documents publiés.
 - Téléchargement contrôlé des PDF publiés.
-- Génération de QR Code vers une fiche publique dédiée (`/f/:id`).
-- Notifications internes de décision de modération.
-- Historique de versions prévu dans le schéma SQL.
+- QR Code vers une fiche publique dédiée (`/f/:id`).
+- Notifications internes après modération.
+- Historique de versions prévu dans le schéma (interface complète de dépôt de nouvelle version à terminer).
 
-## Déploiement Render depuis GitHub
-1. Décompresser l'archive.
-2. Créer un dépôt GitHub `secu-apn` (privé conseillé pendant la recette).
-3. Importer le contenu du dossier à la racine du dépôt et pousser sur `main`.
-4. Dans Render, choisir **New > Blueprint**, puis sélectionner le dépôt.
-5. Render lit `render.yaml` et crée le service web, PostgreSQL et le disque persistant.
-6. Renseigner `PUBLIC_BASE_URL` avec l'URL Render du service.
-7. Après le premier déploiement, créer l'administrateur avec la commande Shell Render :
-   `npm run admin:create -- admin@votre-domaine.fr "UnMotDePasseTresLongEtUnique" "Administrateur"`
-8. Se connecter, puis approuver les comptes dans l'interface d'administration (l'écran d'administration des comptes est une prochaine itération ; à ce stade, la validation initiale peut se faire via une requête SQL d'administration).
+## 1. Créer la base Turso
 
-## Première validation d'un compte éducateur
-Dans Render > PostgreSQL > Connect, ouvrir psql et exécuter :
-`UPDATE users SET status='approved', approved_at=now(), approved_by=(SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1) WHERE email='educateur@example.fr';`
-À automatiser ensuite dans un écran d'administration des comptes.
+1. Ouvrir https://turso.tech/app et se connecter / créer un compte.
+2. Créer une base de données `secu-apn` dans une région européenne disponible (par exemple Frankfurt ou Ireland selon les choix proposés dans le compte).
+3. Ouvrir la base et récupérer son **Database URL**.
+4. Créer un **Database Auth Token** et le copier immédiatement dans un gestionnaire de mots de passe.
+5. Conserver ces deux valeurs privées. Ne jamais les déposer dans GitHub ni les envoyer dans une conversation.
 
-## Limites à traiter avant ouverture publique
-Ce dépôt est un socle fonctionnel de développement, pas une certification de sécurité ni un produit prêt à recevoir des documents opérationnels sans recette.
-- Ajouter un jeton CSRF pour les actions authentifiées et durcir CORS/origines.
-- Ajouter vérification e-mail (SMTP), récupération de mot de passe et politique de sessions.
-- Implémenter l'écran d'administration des comptes.
-- Implémenter le dépôt d'une nouvelle version d'un document existant, son contrôle et le basculement atomique de version.
-- Ajouter analyse antivirus (ClamAV ou service adapté), détection réelle du type de fichier et nettoyage des métadonnées PDF.
-- Ajouter pagination, index de recherche et tests automatisés.
-- Ajouter alertes e-mail/push, préférences d'abonnement et notifications de retrait urgent.
-- Mode hors connexion : seule l'interface est mise en cache ici. Le téléchargement sécurisé et l'accès offline des PDF doivent être conçus avec une politique d'expiration/révocation et une information explicite sur la date de synchronisation. Ne pas mettre en cache les documents privés ni les fichiers en attente.
-- Les QR Codes pointent vers une fiche publique dédiée `/f/:id`.
-- Disque persistant Render : un disque est lié à une instance et peut empêcher le déploiement sans interruption / la mise à l'échelle horizontale. Pour une disponibilité multi-instance, migrer les PDF vers un stockage objet S3-compatible, avec clés privées et URL signées.
-- Configurer sauvegardes PostgreSQL, sauvegardes des documents et tester les restaurations.
-- Faire une revue des permissions, tests d'intrusion, conformité RGPD, mentions légales, politique de confidentialité, conditions d'utilisation et droits d'auteur.
-- Ajouter une validation éditoriale spécifique aux documents de secours et de sécurité avant publication.
+La première connexion de l’application crée automatiquement les tables et index nécessaires.
 
-## Important
-- Ne jamais committer `.env`, mots de passe, secrets ou clés.
-- Utiliser un mot de passe administrateur unique et fort.
-- Le disque persistant et la base doivent être sauvegardés séparément.
-- Les documents publiés ne remplacent pas les protocoles officiels ni les formations de secours.
+## 2. Déployer sur Render
+
+1. Ouvrir https://dashboard.render.com/.
+2. Choisir **New → Blueprint**.
+3. Connecter GitHub, puis sélectionner `epsappn15/secu-apn` et la branche `main`.
+4. Render lit `render.yaml`. Vérifier le service `secu-apn`, la région `Frankfurt`, le plan `0.5c-512mb` et le disque persistant de 10 Go.
+5. Avant de confirmer, ajouter les variables demandées :
+   - `TURSO_DATABASE_URL` : URL de la base Turso.
+   - `TURSO_AUTH_TOKEN` : token d’accès à la base Turso.
+6. `SESSION_SECRET` est généré automatiquement par Render.
+7. Vérifier le coût affiché par Render puis appliquer le Blueprint.
+
+Le dépôt est configuré pour redéployer automatiquement le service après chaque commit sur `main`.
+
+## 3. Créer le compte administrateur
+
+Après le premier déploiement réussi :
+
+1. Dans Render, ouvrir le service `secu-apn`, puis son **Shell**.
+2. Exécuter :
+
+   `npm run admin:create -- admin@votre-domaine.fr "UnMotDePasseTresLongEtUnique" "Administrateur SÉCU’APN"`
+
+3. Conserver ce mot de passe dans un gestionnaire de mots de passe.
+
+Les comptes éducateurs nouvellement inscrits sont en attente. L’approbation se fait via l’API d’administration ; un écran complet de validation des comptes reste à terminer.
+
+## Variables d’environnement
+
+| Variable | Rôle |
+|---|---|
+| `TURSO_DATABASE_URL` | URL distante de la base Turso |
+| `TURSO_AUTH_TOKEN` | Secret d’accès Turso |
+| `SESSION_SECRET` | Signature des sessions (généré par Render) |
+| `FILE_STORAGE_DIR` | Dossier des PDF sur le disque persistant Render |
+| `MAX_UPLOAD_MB` | Taille maximale d’un PDF |
+
+## Limites avant ouverture au public
+
+Ce dépôt est un socle de développement, pas une certification de sécurité ni un produit prêt à recevoir des documents opérationnels sans recette.
+
+- Ajouter protection CSRF et durcissement des sessions.
+- Ajouter validation e-mail, récupération de mot de passe et politique de conservation.
+- Finaliser l’interface d’administration des comptes.
+- Finaliser le dépôt de nouvelles versions documentaires.
+- Vérifier le type réel des PDF et ajouter un antivirus.
+- Ajouter tests automatisés, sauvegardes et procédure de restauration.
+- Ajouter alertes e-mail/push et accès hors connexion des PDF avec stratégie de révocation.
+- Faire une revue RGPD, sécurité, mentions légales et droits d’auteur.
+
+Le disque persistant Render est lié à une instance et limite la mise à l’échelle horizontale. Pour une exploitation multi-instance, migrer les PDF vers un stockage objet S3 compatible.
+
+## Sécurité
+
+- Ne jamais committer `.env`, mots de passe, tokens ou secrets.
+- Ne jamais transmettre le token Turso dans une conversation.
+- Utiliser un mot de passe administrateur unique et long.
+- Prévoir des sauvegardes et tester régulièrement leur restauration.
+- Les documents publiés ne remplacent pas les consignes officielles ni les formations de secours.

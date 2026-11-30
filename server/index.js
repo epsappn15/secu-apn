@@ -1,6 +1,5 @@
 import express from 'express';
 import session from 'express-session';
-import connectPgSimple from 'connect-pg-simple';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
@@ -9,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pool, query } from './db.js';
+import { query, withTransaction, runMigrations, TursoSessionStore } from './db.js';
 
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,13 +16,16 @@ const root = path.resolve(here, '..');
 const storageDir = process.env.FILE_STORAGE_DIR || path.join(root, 'data', 'documents');
 fs.mkdirSync(storageDir, { recursive: true });
 const maxBytes = Number(process.env.MAX_UPLOAD_MB || 20) * 1024 * 1024;
-const PgSession = connectPgSimple(session);
+if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
+  throw new Error('SESSION_SECRET doit être configuré en production.');
+}
+const sessionSecret = process.env.SESSION_SECRET || 'local-development-only-change-this-secret';
 app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' }, contentSecurityPolicy: false }));
 app.use(express.json({ limit: '1mb' }));
 app.use(session({
-  store: new PgSession({ pool, tableName: 'user_sessions', createTableIfMissing: true }),
-  secret: process.env.SESSION_SECRET || 'development-only-change-me',
+  store: new TursoSessionStore(),
+  secret: sessionSecret,
   resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7*24*60*60*1000 }
 }));
@@ -110,8 +112,8 @@ app.get('/api/documents', asyncRoute(async (req,res) => {
     `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.current_version,d.published_at,d.updated_at,
       u.display_name AS author
      FROM documents d JOIN users u ON u.id=d.owner_id
-     WHERE d.status='published' AND ($1::text IS NULL OR d.activity=$1)
-       AND ($2::text IS NULL OR (d.title ILIKE '%'||$2||'%' OR d.summary ILIKE '%'||$2||'%'))
+     WHERE d.status='published' AND ($1 IS NULL OR d.activity=$1)
+       AND ($2 IS NULL OR (LOWER(d.title) LIKE '%'||LOWER($2)||'%' OR LOWER(d.summary) LIKE '%'||LOWER($2)||'%'))
      ORDER BY d.updated_at DESC LIMIT 200`,
     [req.query.activity && req.query.activity!=='Toutes' ? req.query.activity : null, req.query.q || null]);
   res.json({documents:rows});
@@ -123,18 +125,17 @@ app.post('/api/documents', requireAuth, upload.single('file'), asyncRoute(async 
     fs.unlinkSync(req.file.path); return res.status(400).json({error:'Informations documentaires incomplètes ou trop longues.'});
   }
   const id = crypto.randomUUID();
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query(`INSERT INTO documents(id,owner_id,title,summary,activity,resource_type)
-      VALUES($1,$2,$3,$4,$5,$6)`,[id,req.user.id,title,summary,activity,resourceType||'Fiche pratique']);
-    await client.query(`INSERT INTO document_versions(document_id,version_number,original_filename,stored_filename,mime_type,file_size,submitted_by)
-      VALUES($1,1,$2,$3,'application/pdf',$4,$5)`,
-      [id,path.basename(req.file.originalname),path.basename(req.file.path),req.file.size,req.user.id]);
-    await client.query('COMMIT');
+    await withTransaction(async (tx) => {
+      await tx(`INSERT INTO documents(id,owner_id,title,summary,activity,resource_type)
+        VALUES($1,$2,$3,$4,$5,$6)`,[id,req.user.id,title,summary,activity,resourceType||'Fiche pratique']);
+      await tx(`INSERT INTO document_versions(document_id,version_number,original_filename,stored_filename,mime_type,file_size,submitted_by)
+        VALUES($1,1,$2,$3,'application/pdf',$4,$5)`,
+        [id,path.basename(req.file.originalname),path.basename(req.file.path),req.file.size,req.user.id]);
+    });
   } catch(e) {
-    await client.query('ROLLBACK'); fs.unlinkSync(req.file.path); throw e;
-  } finally { client.release(); }
+    fs.unlinkSync(req.file.path); throw e;
+  }
   await audit(req.user.id,'document_submitted','document',id);
   res.status(201).json({message:'Document transmis à la modération.',id});
 }));
@@ -191,21 +192,21 @@ app.post('/api/admin/users/:id/approve', requireAuth, requireAdmin, asyncRoute(a
 app.post('/api/admin/documents/:id/review', requireAuth, requireStaff, asyncRoute(async (req,res) => {
   const {decision,note} = req.body || {};
   if (!['published','rejected','changes_requested'].includes(decision)) return res.status(400).json({error:'Décision invalide.'});
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const found = await client.query('SELECT * FROM documents WHERE id=$1 FOR UPDATE',[req.params.id]);
+  const review = await withTransaction(async (tx) => {
+    const found = await tx('SELECT * FROM documents WHERE id=$1',[req.params.id]);
     const doc = found.rows[0];
-    if (!doc || doc.status!=='pending_review') { await client.query('ROLLBACK'); return res.status(404).json({error:'Dépôt en attente introuvable.'}); }
-    const version = await client.query('SELECT id FROM document_versions WHERE document_id=$1 AND version_number=$2',[doc.id,doc.current_version]);
-    await client.query(`UPDATE documents SET status=$1,updated_at=now(),published_at=CASE WHEN $1='published' THEN now() ELSE published_at END WHERE id=$2`,[decision,doc.id]);
-    await client.query(`UPDATE document_versions SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3`,
+    if (!doc || doc.status!=='pending_review') return { notFound: true };
+    const version = await tx('SELECT id FROM document_versions WHERE document_id=$1 AND version_number=$2',[doc.id,doc.current_version]);
+    if (!version.rows[0]) return { notFound: true };
+    await tx(`UPDATE documents SET status=$1,updated_at=CURRENT_TIMESTAMP,published_at=CASE WHEN $1='published' THEN CURRENT_TIMESTAMP ELSE published_at END WHERE id=$2`,[decision,doc.id]);
+    await tx(`UPDATE document_versions SET status=$1,reviewed_by=$2,reviewed_at=CURRENT_TIMESTAMP WHERE id=$3`,
       [decision,req.user.id,version.rows[0].id]);
-    await client.query('INSERT INTO moderation_events(document_id,version_id,moderator_id,action,note) VALUES($1,$2,$3,$4,$5)',
+    await tx('INSERT INTO moderation_events(document_id,version_id,moderator_id,action,note) VALUES($1,$2,$3,$4,$5)',
       [doc.id,version.rows[0].id,req.user.id,decision,note||null]);
-    await client.query('COMMIT');
-    await notify(doc.owner_id,'Décision de modération',`Votre document « ${doc.title} » : ${decision}. ${note||''}`,doc.id);
-  } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    return { ownerId: doc.owner_id, title: doc.title, documentId: doc.id };
+  });
+  if (review.notFound) return res.status(404).json({error:'Dépôt en attente introuvable.'});
+  await notify(review.ownerId,'Décision de modération',`Votre document « ${review.title} » : ${decision}. ${note||''}`,review.documentId);
   await audit(req.user.id,'document_reviewed','document',req.params.id,{decision});
   res.json({ok:true});
 }));
@@ -228,10 +229,5 @@ app.use((err,req,res,_next) => {
 });
 
 const port = process.env.PORT || 10000;
-app.listen(port, async () => {
-  try {
-    const sql = fs.readFileSync(path.join(here,'migrations/001_initial.sql'),'utf8');
-    await query(sql);
-    console.log(`SÉCU'APN API démarrée sur ${port}; migrations vérifiées.`);
-  } catch (e) { console.error('Échec migration PostgreSQL au démarrage',e); process.exit(1); }
-});
+await runMigrations();
+app.listen(port, () => console.log(`SÉCU'APN API démarrée sur ${port}; base Turso connectée.`));
