@@ -1,0 +1,11 @@
+{
+  "name":"SÉCU'APN",
+  "short_name":"SÉCU'APN",
+  "description":"Bibliothèque collaborative de sécurité des activités de pleine nature",
+  "start_url":"/",
+  "scope":"/",
+  "display":"standalone",
+  "background_color":"#f5f7f5",
+  "theme_color":"#173f39",
+  "icons":[]
+}

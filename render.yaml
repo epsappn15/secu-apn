@@ -1,0 +1,34 @@
+databases:
+  - name: secu-apn-db
+    plan: basic-256mb
+    databaseName: secu_apn
+    user: secu_apn
+
+services:
+  - type: web
+    name: secu-apn
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: secu-apn-documents
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: secu-apn-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: FILE_STORAGE_DIR
+        value: /var/data/documents
+      - key: MAX_UPLOAD_MB
+        value: "20"
+      - key: PUBLIC_BASE_URL
+        sync: false
