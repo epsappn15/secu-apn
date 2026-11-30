@@ -25,3 +25,6 @@ services:
         value: /var/data/documents
       - key: MAX_UPLOAD_MB
         value: "20"
+
+      - key: PUBLIC_BASE_URL
+        value: https://secu-apn.onrender.com

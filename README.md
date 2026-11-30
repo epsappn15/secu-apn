@@ -1,99 +1,97 @@
-# SÉCU’APN — Render + Turso — version 1.1.2
+# SÉCU’APN — version 1.2.0
 
-Application web progressive pour la bibliothèque collaborative de sécurité des activités de pleine nature.
+Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
-## Architecture retenue
+## Architecture en production
 
-- **GitHub** : dépôt du code source (`epsappn15/secu-apn`).
-- **Render** : hébergement de l’application React/Vite + API Express, déploiement automatique à chaque mise à jour de `main`.
-- **Turso** : base de données SQL (libSQL/SQLite) distante.
-- **Disque persistant Render** : stockage des fichiers PDF déposés. Le disque ne contient pas la base de données.
+- **GitHub** : dépôt du code (`epsappn15/secu-apn`) et déclencheur des mises à jour.
+- **Render** : interface React/Vite, API Express/Node.js et disque persistant pour les PDF.
+- **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
+- **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Correctif 1.1.2
+## Fonctions livrées en version 1.2.0
 
-- Ajout de la dépendance `lucide-react` utilisée par l’interface, absente de la version 1.1.0 et à l’origine de l’échec Vite `Rollup failed to resolve import`.
+### 1. Comptes et validation
+- Inscription libre d’éducateurs avec compte initialement en attente.
+- Connexion avec mot de passe haché et session conservée dans Turso.
+- Tableau d’administration des comptes : validation, refus, suspension et attribution du rôle modérateur.
+- Notifications internes lors d’une décision de validation ou de suspension.
+- Création du premier administrateur par commande Render Shell.
 
-## Fonctions présentes dans ce socle
+### 2. Bibliothèque et modération documentaire
+- Dépôt PDF par un compte validé, limite par défaut de 20 Mo.
+- Contrôle de la signature `%PDF-` du fichier reçu (en complément du type MIME annoncé).
+- File de modération pour les premières publications et les nouvelles versions.
+- Publication, demande de correction ou refus avec commentaire de modération.
+- QR Code public, téléchargement contrôlé et historique des versions validées.
+- Une version déjà publiée reste disponible pendant qu’une version suivante est examinée.
 
-- Interface responsive et PWA installable.
-- API Node/Express et contrôle de santé `/api/health`.
-- Inscription avec compte en attente de validation.
-- Connexion avec mot de passe hashé et sessions conservées dans Turso.
-- Rôles éducateur, modérateur et administrateur.
-- Dépôt PDF (20 Mo par défaut) par les comptes validés.
-- Modération : publier, demander une correction ou refuser.
-- Bibliothèque publique limitée aux documents publiés.
-- Téléchargement contrôlé des PDF publiés.
-- QR Code vers une fiche publique dédiée (`/f/:id`).
-- Notifications internes après modération.
-- Historique de versions prévu dans le schéma (interface complète de dépôt de nouvelle version à terminer).
+### 3. Suivi, alertes et hors connexion
+- Possibilité de suivre une fiche depuis la bibliothèque.
+- Alerte interne lorsqu’une nouvelle version suivie est validée.
+- Centre de notifications avec marquage individuel ou global comme lu.
+- Enregistrement explicite de PDF pour consultation hors connexion sur l’appareil.
+- Cache hors connexion limité à 30 PDF par appareil ; il dépend du quota de stockage du navigateur.
+- La liste publique de la bibliothèque est mise en cache après une consultation en ligne.
 
-## 1. Créer la base Turso
+## Variables d’environnement Render
 
-1. Ouvrir https://turso.tech/app et se connecter / créer un compte.
-2. Créer une base de données `secu-apn` dans une région européenne disponible (par exemple Frankfurt ou Ireland selon les choix proposés dans le compte).
-3. Ouvrir la base et récupérer son **Database URL**.
-4. Créer un **Database Auth Token** et le copier immédiatement dans un gestionnaire de mots de passe.
-5. Conserver ces deux valeurs privées. Ne jamais les déposer dans GitHub ni les envoyer dans une conversation.
+| Variable | Requis | Utilisation |
+|---|---:|---|
+| `TURSO_DATABASE_URL` | Oui | URL libSQL de la base Turso (`libsql://…`) |
+| `TURSO_AUTH_TOKEN` | Oui | Jeton d’accès privé Turso |
+| `SESSION_SECRET` | Oui | Secret aléatoire de session (Render peut le générer) |
+| `FILE_STORAGE_DIR` | Oui | Dossier de PDF sur le disque persistant |
+| `MAX_UPLOAD_MB` | Non | Limite de téléversement, 20 par défaut |
+| `PUBLIC_BASE_URL` | Recommandé | URL publique, par ex. `https://secu-apn.onrender.com` |
 
-La première connexion de l’application crée automatiquement les tables et index nécessaires.
+Ne jamais déposer les secrets dans GitHub ou les transmettre dans une conversation.
 
-## 2. Déployer sur Render
+## Déploiement
 
-1. Ouvrir https://dashboard.render.com/.
-2. Choisir **New → Blueprint**.
-3. Connecter GitHub, puis sélectionner `epsappn15/secu-apn` et la branche `main`.
-4. Render lit `render.yaml`. Vérifier le service `secu-apn`, la région `Frankfurt`, le plan `0.5c-512mb` et le disque persistant de 10 Go.
-5. Avant de confirmer, ajouter les variables demandées :
-   - `TURSO_DATABASE_URL` : URL de la base Turso.
-   - `TURSO_AUTH_TOKEN` : token d’accès à la base Turso.
-6. `SESSION_SECRET` est généré automatiquement par Render.
-7. Vérifier le coût affiché par Render puis appliquer le Blueprint.
+Render utilise `render.yaml`. Pour le service web :
 
-Le dépôt est configuré pour redéployer automatiquement le service après chaque commit sur `main`.
+- Build : `npm install && npm run build`
+- Start : `npm start`
+- Health check : `/api/health`
+- Dossier des fichiers : `/var/data/documents`
 
-## 3. Créer le compte administrateur
+Les migrations de schéma compatibles avec les bases existantes s’exécutent au démarrage. La migration ajoute `published_version` si la base Turso existante ne possède pas encore cette colonne et reprend la version actuelle des fiches déjà publiées.
 
-Après le premier déploiement réussi :
+## Premier administrateur
 
-1. Dans Render, ouvrir le service `secu-apn`, puis son **Shell**.
-2. Exécuter :
+Dans le Shell du service Render, exécuter une seule fois :
 
-   `npm run admin:create -- admin@votre-domaine.fr "UnMotDePasseTresLongEtUnique" "Administrateur SÉCU’APN"`
+```bash
+npm run admin:create -- admin@votre-domaine.fr "UnMotDePasseLongEtUnique" "Administrateur SÉCU’APN"
+```
 
-3. Conserver ce mot de passe dans un gestionnaire de mots de passe.
+Le mot de passe doit comporter au moins 14 caractères. Conserver les identifiants dans un gestionnaire de mots de passe.
 
-Les comptes éducateurs nouvellement inscrits sont en attente. L’approbation se fait via l’API d’administration ; un écran complet de validation des comptes reste à terminer.
+## Parcours d’exploitation
 
-## Variables d’environnement
+1. Un éducateur crée un compte.
+2. Un administrateur valide le compte dans **Administration → Comptes utilisateurs**.
+3. L’éducateur se connecte et dépose un PDF.
+4. Un administrateur ou modérateur examine la version dans **Administration → Documents à modérer**.
+5. Après publication, la fiche apparaît dans la bibliothèque et dispose d’un QR Code.
+6. L’auteur peut soumettre une nouvelle version ; l’ancienne reste publique pendant l’examen.
+7. Les utilisateurs peuvent suivre la fiche et reçoivent une alerte interne lorsqu’une version suivante est publiée.
 
-| Variable | Rôle |
-|---|---|
-| `TURSO_DATABASE_URL` | URL distante de la base Turso |
-| `TURSO_AUTH_TOKEN` | Secret d’accès Turso |
-| `SESSION_SECRET` | Signature des sessions (généré par Render) |
-| `FILE_STORAGE_DIR` | Dossier des PDF sur le disque persistant Render |
-| `MAX_UPLOAD_MB` | Taille maximale d’un PDF |
+## Points de vigilance avant ouverture publique à grande échelle
 
-## Limites avant ouverture au public
+Cette version apporte les workflows principaux, mais ne constitue pas une certification de sécurité ou de conformité. Avant un usage généralisé, prévoir :
 
-Ce dépôt est un socle de développement, pas une certification de sécurité ni un produit prêt à recevoir des documents opérationnels sans recette.
+- revue de sécurité indépendante, tests automatisés et tests de charge ;
+- vérification des sauvegardes Turso et du disque Render, avec test de restauration ;
+- antivirus / analyse approfondie des PDF et politique de conservation ;
+- validation e-mail, récupération de mot de passe et notifications e-mail/push (les alertes livrées ici sont internes à l’application) ;
+- politique RGPD, mentions légales, droits d’auteur et processus de retrait de documents ;
+- stratégie de stockage objet pour les PDF en cas de montée en charge multi-instance ;
+- tests réels de consultation hors connexion sur les navigateurs et appareils ciblés.
 
-- Ajouter protection CSRF et durcissement des sessions.
-- Ajouter validation e-mail, récupération de mot de passe et politique de conservation.
-- Finaliser l’interface d’administration des comptes.
-- Finaliser le dépôt de nouvelles versions documentaires.
-- Vérifier le type réel des PDF et ajouter un antivirus.
-- Ajouter tests automatisés, sauvegardes et procédure de restauration.
-- Ajouter alertes e-mail/push et accès hors connexion des PDF avec stratégie de révocation.
-- Faire une revue RGPD, sécurité, mentions légales et droits d’auteur.
+Le stockage hors connexion dépend des capacités du navigateur et des réglages de l’appareil. Les PDF téléchargés localement peuvent rester disponibles après une mise à jour ou une suppression de compte ; prévoir une politique de purge si nécessaire.
 
-Le disque persistant Render est lié à une instance et limite la mise à l’échelle horizontale. Pour une exploitation multi-instance, migrer les PDF vers un stockage objet S3 compatible.
+## Santé de l’API
 
-## Sécurité
-
-- Ne jamais committer `.env`, mots de passe, tokens ou secrets.
-- Ne jamais transmettre le token Turso dans une conversation.
-- Utiliser un mot de passe administrateur unique et long.
-- Prévoir des sauvegardes et tester régulièrement leur restauration.
-- Les documents publiés ne remplacent pas les consignes officielles ni les formations de secours.
+`GET /api/health` vérifie la connexion à Turso.

@@ -15,219 +15,513 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const storageDir = process.env.FILE_STORAGE_DIR || path.join(root, 'data', 'documents');
 fs.mkdirSync(storageDir, { recursive: true });
-const maxBytes = Number(process.env.MAX_UPLOAD_MB || 20) * 1024 * 1024;
-if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
-  throw new Error('SESSION_SECRET doit être configuré en production.');
+const maxBytes = Math.max(1, Number(process.env.MAX_UPLOAD_MB || 20)) * 1024 * 1024;
+if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+  throw new Error('SESSION_SECRET doit être configuré en production avec au moins 32 caractères aléatoires.');
 }
 const sessionSecret = process.env.SESSION_SECRET || 'local-development-only-change-this-secret';
+const allowedActivities = new Set([
+  'Randonnée', 'VTT', 'Escalade', 'Canoë-kayak', 'Course d’orientation',
+  'Voile', 'Stand Up Paddle', 'Autres activités de pleine nature'
+]);
+const allowedResourceTypes = new Set([
+  'Fiche pratique', 'Fiche réflexe', 'Protocole', 'Fiche technique',
+  'Support pédagogique', 'Réglementation', 'Retour d’expérience'
+]);
+
 app.set('trust proxy', 1);
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' }, contentSecurityPolicy: false }));
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'same-site' },
+  contentSecurityPolicy: false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
 app.use(express.json({ limit: '1mb' }));
 app.use(session({
+  name: 'secuapn.sid',
   store: new TursoSessionStore(),
   secret: sessionSecret,
-  resave: false, saveUninitialized: false,
-  cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7*24*60*60*1000 }
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  }
 }));
-const authLimiter = rateLimit({ windowMs: 15*60*1000, limit: 12, standardHeaders: true, legacyHeaders: false });
+
+// Contrôle Origin sur les requêtes qui modifient l'état (défense CSRF complémentaire).
+app.use((req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || !req.get('origin')) return next();
+  try {
+    const expected = process.env.PUBLIC_BASE_URL
+      ? new URL(process.env.PUBLIC_BASE_URL).origin
+      : `${req.protocol}://${req.get('host')}`;
+    if (new URL(req.get('origin')).origin !== expected) {
+      return res.status(403).json({ error: 'Origine de requête non autorisée.' });
+    }
+    next();
+  } catch {
+    return res.status(403).json({ error: 'Origine de requête invalide.' });
+  }
+});
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 const upload = multer({
   storage: multer.diskStorage({
-    destination: (_req,_file,cb) => cb(null, storageDir),
-    filename: (_req,file,cb) => cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`)
+    destination: (_req, _file, cb) => cb(null, storageDir),
+    filename: (_req, file, cb) => cb(null, `${crypto.randomUUID()}.pdf`)
   }),
   limits: { fileSize: maxBytes, files: 1 },
-  fileFilter: (_req,file,cb) => {
-    const allowed = new Set(['application/pdf']);
-    cb(allowed.has(file.mimetype) ? null : new Error('Seuls les fichiers PDF sont acceptés.'), allowed.has(file.mimetype));
+  fileFilter: (_req, file, cb) => {
+    const looksLikePdf = file.mimetype === 'application/pdf' || path.extname(file.originalname).toLowerCase() === '.pdf';
+    cb(looksLikePdf ? null : new Error('Seuls les fichiers PDF sont acceptés.'), looksLikePdf);
   }
 });
 
-const asyncRoute = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const safeFilename = (name) => path.basename(String(name || 'document.pdf')).replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'document.pdf';
+async function verifyPdfFile(file) {
+  const handle = await fs.promises.open(file.path, 'r');
+  try {
+    const buffer = Buffer.alloc(5);
+    const { bytesRead } = await handle.read(buffer, 0, 5, 0);
+    return bytesRead === 5 && buffer.toString('ascii') === '%PDF-';
+  } finally { await handle.close(); }
+}
+async function removeUpload(file) {
+  if (file?.path) await fs.promises.unlink(file.path).catch(() => {});
+}
 async function currentUser(req) {
   if (!req.session.userId) return null;
-  const { rows } = await query('SELECT id,email,display_name,organization,role,status FROM users WHERE id=$1',[req.session.userId]);
+  const { rows } = await query(
+    'SELECT id,email,display_name,organization,role,status,created_at FROM users WHERE id=$1',
+    [req.session.userId]
+  );
   return rows[0] || null;
 }
-const requireAuth = asyncRoute(async (req,res,next) => {
+const requireAuth = asyncRoute(async (req, res, next) => {
   req.user = await currentUser(req);
-  if (!req.user) return res.status(401).json({error:'Connexion requise.'});
-  if (req.user.status !== 'approved') return res.status(403).json({error:'Compte en attente de validation ou suspendu.'});
+  if (!req.user) return res.status(401).json({ error: 'Connexion requise.' });
+  if (req.user.status !== 'approved') return res.status(403).json({ error: 'Compte en attente de validation ou suspendu.' });
   next();
 });
-const requireStaff = (req,res,next) => {
-  if (!['admin','moderator'].includes(req.user?.role)) return res.status(403).json({error:'Droits de modération requis.'});
+const requireStaff = (req, res, next) => {
+  if (!['admin', 'moderator'].includes(req.user?.role)) return res.status(403).json({ error: 'Droits de modération requis.' });
   next();
 };
-const requireAdmin = (req,res,next) => {
-  if (req.user?.role !== 'admin') return res.status(403).json({error:'Droits administrateur requis.'});
+const requireAdmin = (req, res, next) => {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Droits administrateur requis.' });
   next();
 };
-async function audit(actor, action, type, id, detail={}) {
-  await query('INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail) VALUES($1,$2,$3,$4,$5)',
-    [actor || null, action, type, String(id), JSON.stringify(detail)]);
+async function audit(actor, action, type, id, detail = {}) {
+  await query(
+    'INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail) VALUES($1,$2,$3,$4,$5)',
+    [actor || null, action, type, String(id), JSON.stringify(detail)]
+  );
 }
-async function notify(userId,title,body,docId=null) {
-  await query('INSERT INTO notifications(user_id,title,body,document_id) VALUES($1,$2,$3,$4)',[userId,title,body,docId]);
+async function notify(userId, title, body, docId = null) {
+  await query('INSERT INTO notifications(user_id,title,body,document_id) VALUES($1,$2,$3,$4)', [userId, title, body, docId]);
+}
+async function notifyFollowers(documentId, ownerId, title, body) {
+  const { rows } = await query('SELECT user_id FROM saved_documents WHERE document_id=$1 AND user_id<>$2', [documentId, ownerId]);
+  for (const row of rows) await notify(row.user_id, title, body, documentId);
+}
+function documentFilePath(storedFilename) {
+  return path.join(storageDir, path.basename(String(storedFilename || '')));
 }
 
-app.get('/api/health', asyncRoute(async (_req,res) => {
+app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ok:true,service:'secu-apn-api',database:'connected'});
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.2.0' });
 }));
-app.post('/api/auth/register', authLimiter, asyncRoute(async (req,res) => {
+
+// 1. Comptes, inscription et validation par l'administration.
+app.post('/api/auth/register', authLimiter, asyncRoute(async (req, res) => {
   const { email, password, displayName, organization } = req.body || {};
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '') || !displayName || String(password || '').length < 12)
-    return res.status(400).json({error:'Renseignez un nom, un e-mail valide et un mot de passe de 12 caractères minimum.'});
-  const hash = await bcrypt.hash(password,12);
-  try {
-    await query('INSERT INTO users(email,password_hash,display_name,organization) VALUES($1,$2,$3,$4)',
-      [email.toLowerCase(),hash,String(displayName).slice(0,120),String(organization||'').slice(0,160)]);
-  } catch(e) {
-    if (e.code === '23505') return res.status(409).json({error:'Cette adresse e-mail possède déjà un compte.'});
-    throw e;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(displayName || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !cleanName || String(password || '').length < 12) {
+    return res.status(400).json({ error: 'Renseignez un nom, un e-mail valide et un mot de passe de 12 caractères minimum.' });
   }
-  res.status(201).json({message:'Inscription enregistrée. Votre compte doit être validé par l’équipe SÉCU’APN avant de pouvoir contribuer.'});
+  if (cleanName.length > 120 || String(organization || '').length > 160) {
+    return res.status(400).json({ error: 'Le nom ou la structure dépasse la longueur autorisée.' });
+  }
+  const hash = await bcrypt.hash(password, 12);
+  try {
+    await query(
+      'INSERT INTO users(email,password_hash,display_name,organization) VALUES($1,$2,$3,$4)',
+      [cleanEmail, hash, cleanName, String(organization || '').trim()]
+    );
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'Cette adresse e-mail possède déjà un compte.' });
+    throw error;
+  }
+  res.status(201).json({ message: 'Demande enregistrée. Un administrateur doit valider votre compte avant votre première connexion.' });
 }));
-app.post('/api/auth/login', authLimiter, asyncRoute(async (req,res) => {
-  const { email,password } = req.body || {};
-  const { rows } = await query('SELECT * FROM users WHERE email=$1',[String(email||'').toLowerCase()]);
-  const u = rows[0];
-  if (!u || !(await bcrypt.compare(password||'',u.password_hash))) return res.status(401).json({error:'Identifiants incorrects.'});
-  if (u.status !== 'approved') return res.status(403).json({error:'Votre compte n’est pas encore validé ou est suspendu.'});
-  req.session.regenerate(err => {
-    if (err) return res.status(500).json({error:'Impossible d’ouvrir la session.'});
-    req.session.userId = u.id;
-    res.json({user:{id:u.id,email:u.email,displayName:u.display_name,role:u.role}});
+
+app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const { rows } = await query('SELECT * FROM users WHERE email=$1', [email]);
+  const user = rows[0];
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    return res.status(401).json({ error: 'Identifiants incorrects.' });
+  }
+  if (user.status === 'pending') return res.status(403).json({ error: 'Votre demande est enregistrée et attend la validation de l’équipe SÉCU’APN.' });
+  if (user.status !== 'approved') return res.status(403).json({ error: 'Ce compte est suspendu ou refusé. Contactez l’administration.' });
+  req.session.regenerate((error) => {
+    if (error) return res.status(500).json({ error: 'Impossible d’ouvrir la session.' });
+    req.session.userId = user.id;
+    req.session.save((saveError) => {
+      if (saveError) return res.status(500).json({ error: 'Impossible d’enregistrer la session.' });
+      res.json({ user: { id: user.id, email: user.email, displayName: user.display_name, organization: user.organization, role: user.role, status: user.status } });
+    });
   });
 }));
-app.post('/api/auth/logout', (req,res) => req.session.destroy(() => { res.clearCookie('connect.sid'); res.json({ok:true}); }));
-app.get('/api/auth/me', asyncRoute(async (req,res) => {
-  const u = await currentUser(req);
-  if (!u) return res.json({user:null});
-  res.json({user:{id:u.id,email:u.email,displayName:u.display_name,role:u.role,status:u.status}});
+
+app.post('/api/auth/logout', (req, res) => {
+  req.session.destroy((error) => {
+    if (error) return res.status(500).json({ error: 'Impossible de fermer la session.' });
+    res.clearCookie('secuapn.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
+    res.json({ ok: true });
+  });
+});
+
+app.get('/api/auth/me', asyncRoute(async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.json({ user: null });
+  res.json({ user: {
+    id: user.id, email: user.email, displayName: user.display_name,
+    organization: user.organization, role: user.role, status: user.status, createdAt: user.created_at
+  } });
 }));
 
-app.get('/api/documents', asyncRoute(async (req,res) => {
+// 2. Bibliothèque : seule la dernière version validée est exposée publiquement.
+app.get('/api/documents', asyncRoute(async (req, res) => {
+  const activity = req.query.activity && req.query.activity !== 'Toutes' ? String(req.query.activity) : null;
+  const search = String(req.query.q || '').trim().slice(0, 120) || null;
   const { rows } = await query(
-    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.current_version,d.published_at,d.updated_at,
-      u.display_name AS author
+    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.published_version AS current_version,
+      d.published_at,d.updated_at,u.display_name AS author,
+      (SELECT COUNT(*) FROM document_versions vx WHERE vx.document_id=d.id AND vx.status='published') AS version_count
      FROM documents d JOIN users u ON u.id=d.owner_id
-     WHERE d.status='published' AND ($1 IS NULL OR d.activity=$1)
+     WHERE d.status='published' AND d.published_version>0
+       AND ($1 IS NULL OR d.activity=$1)
        AND ($2 IS NULL OR (LOWER(d.title) LIKE '%'||LOWER($2)||'%' OR LOWER(d.summary) LIKE '%'||LOWER($2)||'%'))
      ORDER BY d.updated_at DESC LIMIT 200`,
-    [req.query.activity && req.query.activity!=='Toutes' ? req.query.activity : null, req.query.q || null]);
-  res.json({documents:rows});
+    [activity, search]
+  );
+  res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  res.json({ documents: rows });
 }));
-app.post('/api/documents', requireAuth, upload.single('file'), asyncRoute(async (req,res) => {
-  if (!req.file) return res.status(400).json({error:'Un PDF est obligatoire.'});
-  const {title,summary,activity,resourceType} = req.body;
-  if (!title || !summary || !activity || String(title).length>160 || String(summary).length>3000) {
-    fs.unlinkSync(req.file.path); return res.status(400).json({error:'Informations documentaires incomplètes ou trop longues.'});
+
+app.get('/api/documents/:id', asyncRoute(async (req, res) => {
+  const { rows } = await query(
+    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.published_version AS current_version,d.published_at,
+      v.original_filename,v.mime_type,v.file_size,u.display_name AS author
+     FROM documents d JOIN document_versions v ON v.document_id=d.id AND v.version_number=d.published_version
+     JOIN users u ON u.id=d.owner_id WHERE d.id=$1 AND d.status='published' AND d.published_version>0`,
+    [req.params.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'Document introuvable.' });
+  res.json({ document: rows[0] });
+}));
+
+app.get('/api/documents/:id/history', asyncRoute(async (req, res) => {
+  const { rows: docs } = await query('SELECT id,owner_id,title,published_version,status FROM documents WHERE id=$1', [req.params.id]);
+  const doc = docs[0];
+  if (!doc || doc.published_version < 1) return res.status(404).json({ error: 'Document introuvable.' });
+  const user = await currentUser(req);
+  const canSeePending = user && (Number(user.id) === Number(doc.owner_id) || ['admin', 'moderator'].includes(user.role));
+  const sql = canSeePending
+    ? `SELECT id,version_number,original_filename,file_size,change_note,status,created_at,reviewed_at
+       FROM document_versions WHERE document_id=$1 ORDER BY version_number DESC`
+    : `SELECT id,version_number,original_filename,file_size,change_note,status,created_at,reviewed_at
+       FROM document_versions WHERE document_id=$1 AND status='published' ORDER BY version_number DESC`;
+  const { rows } = await query(sql, [req.params.id]);
+  res.json({ versions: rows });
+}));
+
+app.get('/f/:id', asyncRoute(async (req, res) => {
+  const { rows } = await query(
+    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.published_version,
+      d.published_at,u.display_name AS author FROM documents d JOIN users u ON u.id=d.owner_id
+     WHERE d.id=$1 AND d.status='published' AND d.published_version>0`,
+    [req.params.id]
+  );
+  const doc = rows[0];
+  if (!doc) return res.status(404).send('Fiche SÉCU’APN introuvable ou non publiée.');
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+  res.type('html').send(`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173f39"><title>${esc(doc.title)} — SÉCU’APN</title><body style="font:16px system-ui;background:#f5f7f5;color:#1b302b;padding:24px;max-width:720px;margin:40px auto"><header style="background:#173f39;color:white;padding:24px;border-radius:16px"><b>SÉCU’APN</b><p>La sécurité se partage.</p></header><main style="background:white;padding:24px;border-radius:16px;margin-top:16px"><small>${esc(doc.activity)} · ${esc(doc.resource_type)} · Version ${esc(doc.published_version)}</small><h1>${esc(doc.title)}</h1><p>${esc(doc.summary)}</p><p>Ressource publiée le ${new Date(doc.published_at).toLocaleDateString('fr-FR')} · Auteur : ${esc(doc.author)}</p><a style="display:inline-block;background:#173f39;color:white;padding:12px 16px;border-radius:8px;text-decoration:none" href="/api/documents/${encodeURIComponent(doc.id)}/download?version=${doc.published_version}">Consulter / télécharger le PDF</a></main><p style="color:#64756c;font-size:12px">Vérifiez toujours la date de publication et les consignes officielles applicables à votre activité.</p></body></html>`);
+}));
+
+app.get('/api/documents/:id/download', asyncRoute(async (req, res) => {
+  const requestedVersion = req.query.version ? Number(req.query.version) : null;
+  const { rows } = await query(
+    `SELECT d.published_version,v.version_number,v.stored_filename,v.original_filename
+     FROM documents d JOIN document_versions v ON v.document_id=d.id
+     WHERE d.id=$1 AND d.status='published' AND d.published_version>0
+       AND v.status='published' AND v.version_number=COALESCE($2,d.published_version)`,
+    [req.params.id, Number.isInteger(requestedVersion) && requestedVersion > 0 ? requestedVersion : null]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'Fichier indisponible.' });
+  const filePath = documentFilePath(rows[0].stored_filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Fichier absent du stockage persistant. Contactez l’administration.' });
+  res.set({ 'Content-Type': 'application/pdf', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=0, must-revalidate' });
+  res.download(filePath, safeFilename(rows[0].original_filename));
+}));
+
+// Dépôt initial d'une fiche.
+app.post('/api/documents', requireAuth, upload.single('file'), asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Un PDF est obligatoire.' });
+  if (!(await verifyPdfFile(req.file))) {
+    await removeUpload(req.file);
+    return res.status(415).json({ error: 'Le fichier transmis ne possède pas une signature PDF valide.' });
+  }
+  const title = String(req.body.title || '').trim();
+  const summary = String(req.body.summary || '').trim();
+  const activity = String(req.body.activity || '');
+  const resourceType = String(req.body.resourceType || 'Fiche pratique');
+  if (!title || !summary || title.length > 160 || summary.length > 3000 || !allowedActivities.has(activity) || !allowedResourceTypes.has(resourceType)) {
+    await removeUpload(req.file);
+    return res.status(400).json({ error: 'Informations incomplètes ou valeur d’activité/type invalide.' });
   }
   const id = crypto.randomUUID();
   try {
     await withTransaction(async (tx) => {
-      await tx(`INSERT INTO documents(id,owner_id,title,summary,activity,resource_type)
-        VALUES($1,$2,$3,$4,$5,$6)`,[id,req.user.id,title,summary,activity,resourceType||'Fiche pratique']);
-      await tx(`INSERT INTO document_versions(document_id,version_number,original_filename,stored_filename,mime_type,file_size,submitted_by)
-        VALUES($1,1,$2,$3,'application/pdf',$4,$5)`,
-        [id,path.basename(req.file.originalname),path.basename(req.file.path),req.file.size,req.user.id]);
+      await tx(
+        `INSERT INTO documents(id,owner_id,title,summary,activity,resource_type,current_version,published_version)
+         VALUES($1,$2,$3,$4,$5,$6,1,0)`,
+        [id, req.user.id, title, summary, activity, resourceType]
+      );
+      await tx(
+        `INSERT INTO document_versions(document_id,version_number,original_filename,stored_filename,mime_type,file_size,change_note,submitted_by)
+         VALUES($1,1,$2,$3,'application/pdf',$4,$5,$6)`,
+        [id, safeFilename(req.file.originalname), path.basename(req.file.path), req.file.size, 'Première version', req.user.id]
+      );
     });
-  } catch(e) {
-    fs.unlinkSync(req.file.path); throw e;
+  } catch (error) {
+    await removeUpload(req.file);
+    throw error;
   }
-  await audit(req.user.id,'document_submitted','document',id);
-  res.status(201).json({message:'Document transmis à la modération.',id});
-}));
-app.get('/api/documents/:id', asyncRoute(async (req,res) => {
-  const {rows} = await query(
-    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.current_version,d.published_at,
-      v.original_filename,v.mime_type,v.file_size,u.display_name AS author
-     FROM documents d JOIN document_versions v ON v.document_id=d.id AND v.version_number=d.current_version
-     JOIN users u ON u.id=d.owner_id WHERE d.id=$1 AND d.status='published'`,[req.params.id]);
-  if (!rows[0]) return res.status(404).json({error:'Document introuvable.'});
-  res.json({document:rows[0]});
-}));
-app.get('/f/:id', asyncRoute(async (req,res) => {
-  const {rows} = await query(
-    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.current_version,d.published_at,
-      u.display_name AS author FROM documents d JOIN users u ON u.id=d.owner_id
-     WHERE d.id=$1 AND d.status='published'`,[req.params.id]);
-  const d=rows[0];
-  if (!d) return res.status(404).send('Fiche SÉCU’APN introuvable ou non publiée.');
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  res.type('html').send(`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173f39"><title>${esc(d.title)} — SÉCU’APN</title><body style="font:16px system-ui;background:#f5f7f5;color:#1b302b;padding:24px;max-width:720px;margin:40px auto"><header style="background:#173f39;color:white;padding:24px;border-radius:16px"><b>SÉCU’APN</b><p>La sécurité se partage.</p></header><main style="background:white;padding:24px;border-radius:16px;margin-top:16px"><small>${esc(d.activity)} · ${esc(d.resource_type)} · Version ${esc(d.current_version)}</small><h1>${esc(d.title)}</h1><p>${esc(d.summary)}</p><p>Ressource publiée le ${new Date(d.published_at).toLocaleDateString('fr-FR')} · Auteur : ${esc(d.author)}</p><a style="display:inline-block;background:#173f39;color:white;padding:12px 16px;border-radius:8px;text-decoration:none" href="/api/documents/${encodeURIComponent(d.id)}/download">Consulter / télécharger le PDF</a></main><p style="color:#64756c;font-size:12px">Vérifiez toujours la date de publication et les consignes officielles applicables à votre activité.</p></body></html>`);
-}));
-app.get('/api/documents/:id/download', asyncRoute(async (req,res) => {
-  const {rows} = await query(
-    `SELECT v.stored_filename,v.original_filename FROM documents d
-     JOIN document_versions v ON v.document_id=d.id AND v.version_number=d.current_version
-     WHERE d.id=$1 AND d.status='published'`,[req.params.id]);
-  if (!rows[0]) return res.status(404).json({error:'Fichier indisponible.'});
-  const filePath = path.join(storageDir, path.basename(rows[0].stored_filename));
-  if (!fs.existsSync(filePath)) return res.status(404).json({error:'Fichier non présent dans le stockage.'});
-  res.download(filePath, rows[0].original_filename);
+  await audit(req.user.id, 'document_submitted', 'document', id, { version: 1 });
+  res.status(201).json({ message: 'Document transmis à la modération.', id });
 }));
 
-app.get('/api/admin/pending', requireAuth, requireStaff, asyncRoute(async (_req,res) => {
-  const {rows} = await query(
-    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.created_at,u.email,u.display_name,
-      v.id AS version_id,v.original_filename,v.file_size
-     FROM documents d JOIN users u ON u.id=d.owner_id
-     JOIN document_versions v ON v.document_id=d.id AND v.version_number=d.current_version
-     WHERE d.status='pending_review' ORDER BY d.created_at ASC`);
-  res.json({documents:rows});
+// Dépôt d'une nouvelle version sans retirer la version publique pendant sa modération.
+app.post('/api/documents/:id/versions', requireAuth, upload.single('file'), asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Un PDF est obligatoire.' });
+  if (!(await verifyPdfFile(req.file))) {
+    await removeUpload(req.file);
+    return res.status(415).json({ error: 'Le fichier transmis ne possède pas une signature PDF valide.' });
+  }
+  const { rows } = await query('SELECT * FROM documents WHERE id=$1', [req.params.id]);
+  const doc = rows[0];
+  if (!doc) { await removeUpload(req.file); return res.status(404).json({ error: 'Document introuvable.' }); }
+  if (Number(doc.owner_id) !== Number(req.user.id) && req.user.role !== 'admin') {
+    await removeUpload(req.file);
+    return res.status(403).json({ error: 'Seul le déposant ou un administrateur peut proposer une nouvelle version.' });
+  }
+  const changeNote = String(req.body.changeNote || '').trim().slice(0, 1000);
+  if (!changeNote) { await removeUpload(req.file); return res.status(400).json({ error: 'Indiquez les changements apportés à cette version.' }); }
+  const nextVersion = Number(doc.current_version || 0) + 1;
+  try {
+    await withTransaction(async (tx) => {
+      await tx(
+        `INSERT INTO document_versions(document_id,version_number,original_filename,stored_filename,mime_type,file_size,change_note,submitted_by)
+         VALUES($1,$2,$3,$4,'application/pdf',$5,$6,$7)`,
+        [doc.id, nextVersion, safeFilename(req.file.originalname), path.basename(req.file.path), req.file.size, changeNote, req.user.id]
+      );
+      await tx('UPDATE documents SET current_version=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2', [nextVersion, doc.id]);
+    });
+  } catch (error) {
+    await removeUpload(req.file);
+    throw error;
+  }
+  await audit(req.user.id, 'document_version_submitted', 'document', doc.id, { version: nextVersion });
+  res.status(201).json({ message: `Version ${nextVersion} transmise à la modération. La version publique actuelle reste disponible.`, version: nextVersion });
 }));
-app.get('/api/admin/users', requireAuth, requireAdmin, asyncRoute(async (_req,res) => {
-  const {rows} = await query('SELECT id,email,display_name,organization,role,status,created_at FROM users ORDER BY created_at DESC LIMIT 500');
-  res.json({users:rows});
+
+// Suivi des fiches : les abonnés reçoivent une notification interne lorsqu'une nouvelle version est validée.
+app.get('/api/me/followed', requireAuth, asyncRoute(async (req, res) => {
+  const { rows } = await query(
+    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.published_version AS current_version,d.published_at,
+      u.display_name AS author
+     FROM saved_documents s JOIN documents d ON d.id=s.document_id JOIN users u ON u.id=d.owner_id
+     WHERE s.user_id=$1 AND d.status='published' AND d.published_version>0 ORDER BY s.created_at DESC`,
+    [req.user.id]
+  );
+  res.json({ documents: rows });
 }));
-app.post('/api/admin/users/:id/approve', requireAuth, requireAdmin, asyncRoute(async (req,res) => {
-  const {rows} = await query(`UPDATE users SET status='approved',approved_at=now(),approved_by=$1 WHERE id=$2 RETURNING id,email`,
-    [req.user.id,req.params.id]);
-  if (!rows[0]) return res.status(404).json({error:'Compte introuvable.'});
-  await audit(req.user.id,'user_approved','user',req.params.id);
-  res.json({ok:true});
+app.post('/api/documents/:id/follow', requireAuth, asyncRoute(async (req, res) => {
+  const { rows } = await query('SELECT id FROM documents WHERE id=$1 AND status=\'published\' AND published_version>0', [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: 'Document publié introuvable.' });
+  await query('INSERT INTO saved_documents(user_id,document_id) VALUES($1,$2) ON CONFLICT(user_id,document_id) DO NOTHING', [req.user.id, req.params.id]);
+  res.json({ ok: true, following: true });
 }));
-app.post('/api/admin/documents/:id/review', requireAuth, requireStaff, asyncRoute(async (req,res) => {
-  const {decision,note} = req.body || {};
-  if (!['published','rejected','changes_requested'].includes(decision)) return res.status(400).json({error:'Décision invalide.'});
-  const review = await withTransaction(async (tx) => {
-    const found = await tx('SELECT * FROM documents WHERE id=$1',[req.params.id]);
-    const doc = found.rows[0];
-    if (!doc || doc.status!=='pending_review') return { notFound: true };
-    const version = await tx('SELECT id FROM document_versions WHERE document_id=$1 AND version_number=$2',[doc.id,doc.current_version]);
-    if (!version.rows[0]) return { notFound: true };
-    await tx(`UPDATE documents SET status=$1,updated_at=CURRENT_TIMESTAMP,published_at=CASE WHEN $1='published' THEN CURRENT_TIMESTAMP ELSE published_at END WHERE id=$2`,[decision,doc.id]);
-    await tx(`UPDATE document_versions SET status=$1,reviewed_by=$2,reviewed_at=CURRENT_TIMESTAMP WHERE id=$3`,
-      [decision,req.user.id,version.rows[0].id]);
-    await tx('INSERT INTO moderation_events(document_id,version_id,moderator_id,action,note) VALUES($1,$2,$3,$4,$5)',
-      [doc.id,version.rows[0].id,req.user.id,decision,note||null]);
-    return { ownerId: doc.owner_id, title: doc.title, documentId: doc.id };
+app.delete('/api/documents/:id/follow', requireAuth, asyncRoute(async (req, res) => {
+  await query('DELETE FROM saved_documents WHERE user_id=$1 AND document_id=$2', [req.user.id, req.params.id]);
+  res.json({ ok: true, following: false });
+}));
+
+// Espace personnel : documents déposés et versions en cours.
+app.get('/api/me/documents', requireAuth, asyncRoute(async (req, res) => {
+  const { rows } = await query(
+    `SELECT d.id,d.title,d.summary,d.activity,d.resource_type,d.status,d.current_version,d.published_version,
+      d.updated_at,d.published_at,
+      (SELECT v.status FROM document_versions v WHERE v.document_id=d.id ORDER BY v.version_number DESC LIMIT 1) AS latest_version_status,
+      (SELECT v.change_note FROM document_versions v WHERE v.document_id=d.id ORDER BY v.version_number DESC LIMIT 1) AS latest_change_note
+     FROM documents d WHERE d.owner_id=$1 ORDER BY d.updated_at DESC`,
+    [req.user.id]
+  );
+  res.json({ documents: rows });
+}));
+
+// 1. Administration des comptes.
+app.get('/api/admin/users', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected', 'suspended'].includes(String(req.query.status)) ? String(req.query.status) : null;
+  const { rows } = await query(
+    `SELECT id,email,display_name,organization,role,status,created_at,approved_at
+     FROM users WHERE ($1 IS NULL OR status=$1) ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 500`,
+    [status]
+  );
+  res.json({ users: rows });
+}));
+app.post('/api/admin/users/:id/status', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const status = String(req.body?.status || '');
+  if (!['approved', 'rejected', 'suspended', 'pending'].includes(status)) return res.status(400).json({ error: 'Statut de compte invalide.' });
+  if (Number(req.params.id) === Number(req.user.id) && status !== 'approved') return res.status(400).json({ error: 'Vous ne pouvez pas suspendre ou refuser votre propre compte.' });
+  const { rows } = await query(
+    `UPDATE users SET status=$1,approved_at=CASE WHEN $1='approved' THEN CURRENT_TIMESTAMP ELSE NULL END,
+      approved_by=CASE WHEN $1='approved' THEN $2 ELSE NULL END WHERE id=$3 AND role<>'admin' RETURNING id,email,status`,
+    [status, req.user.id, req.params.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'Compte introuvable ou compte administrateur non modifiable depuis cet écran.' });
+  await audit(req.user.id, `user_${status}`, 'user', req.params.id);
+  if (status === 'approved') await notify(Number(req.params.id), 'Compte validé', 'Votre compte SÉCU’APN est validé. Vous pouvez désormais déposer des ressources.');
+  if (status === 'rejected' || status === 'suspended') await notify(Number(req.params.id), 'Mise à jour de votre compte', `Le statut de votre compte est désormais : ${status}.`);
+  res.json({ ok: true, user: rows[0] });
+}));
+app.post('/api/admin/users/:id/role', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const role = String(req.body?.role || '');
+  if (!['educator', 'moderator'].includes(role)) return res.status(400).json({ error: 'Rôle invalide. Le rôle administrateur ne peut pas être attribué depuis cette interface.' });
+  const { rows } = await query('UPDATE users SET role=$1 WHERE id=$2 AND role<>\'admin\' RETURNING id,email,role', [role, req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: 'Compte introuvable ou administrateur protégé.' });
+  await audit(req.user.id, 'user_role_changed', 'user', req.params.id, { role });
+  res.json({ ok: true, user: rows[0] });
+}));
+
+// 2. File de modération : toutes les versions en attente, pas seulement les nouveaux documents.
+app.get('/api/admin/pending', requireAuth, requireStaff, asyncRoute(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT d.id AS document_id,d.title,d.summary,d.activity,d.resource_type,d.status AS document_status,
+      d.published_version,u.email,u.display_name,v.id AS version_id,v.version_number,v.original_filename,
+      v.file_size,v.change_note,v.created_at
+     FROM document_versions v JOIN documents d ON d.id=v.document_id JOIN users u ON u.id=d.owner_id
+     WHERE v.status='pending_review' ORDER BY v.created_at ASC`
+  );
+  res.json({ documents: rows });
+}));
+app.get('/api/admin/versions/:versionId/preview', requireAuth, requireStaff, asyncRoute(async (req, res) => {
+  const { rows } = await query(
+    `SELECT v.stored_filename,v.original_filename FROM document_versions v WHERE v.id=$1`,
+    [req.params.versionId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'Version introuvable.' });
+  const filePath = documentFilePath(rows[0].stored_filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'PDF absent du stockage persistant.' });
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(safeFilename(rows[0].original_filename))}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store'
   });
-  if (review.notFound) return res.status(404).json({error:'Dépôt en attente introuvable.'});
-  await notify(review.ownerId,'Décision de modération',`Votre document « ${review.title} » : ${decision}. ${note||''}`,review.documentId);
-  await audit(req.user.id,'document_reviewed','document',req.params.id,{decision});
-  res.json({ok:true});
-}));
-app.get('/api/notifications', requireAuth, asyncRoute(async (req,res) => {
-  const {rows} = await query('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);
-  res.json({notifications:rows});
-}));
-app.post('/api/notifications/:id/read', requireAuth, asyncRoute(async (req,res) => {
-  await query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2',[req.params.id,req.user.id]);
-  res.json({ok:true});
+  res.sendFile(filePath);
 }));
 
-app.use('/assets', express.static(path.join(root,'dist/assets'), {immutable:true,maxAge:'1y'}));
-app.use(express.static(path.join(root,'dist'), {index:false}));
-app.get('*', (_req,res) => res.sendFile(path.join(root,'dist/index.html')));
-app.use((err,req,res,_next) => {
-  console.error(err);
-  const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
-  res.status(status).json({error: err.message || 'Erreur serveur.'});
+app.post('/api/admin/versions/:versionId/review', requireAuth, requireStaff, asyncRoute(async (req, res) => {
+  const decision = String(req.body?.decision || '');
+  const note = String(req.body?.note || '').trim().slice(0, 1500);
+  if (!['published', 'rejected', 'changes_requested'].includes(decision)) return res.status(400).json({ error: 'Décision invalide.' });
+  if (decision !== 'published' && !note) return res.status(400).json({ error: 'Ajoutez un commentaire pour expliquer le refus ou les corrections demandées.' });
+  const review = await withTransaction(async (tx) => {
+    const { rows } = await tx(
+      `SELECT v.id AS version_id,v.version_number,v.status AS version_status,d.id AS document_id,
+        d.owner_id,d.title,d.published_version,d.current_version,d.status AS document_status
+       FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.id=$1`,
+      [req.params.versionId]
+    );
+    const item = rows[0];
+    if (!item || item.version_status !== 'pending_review') return { notFound: true };
+    if (decision === 'published' && Number(item.version_number) < Number(item.current_version)) return { stale: true };
+    await tx('UPDATE document_versions SET status=$1,reviewed_by=$2,reviewed_at=CURRENT_TIMESTAMP WHERE id=$3', [decision, req.user.id, item.version_id]);
+    if (decision === 'published') {
+      await tx(
+        `UPDATE documents SET status='published',published_version=$1,
+          published_at=COALESCE(published_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=$2`,
+        [item.version_number, item.document_id]
+      );
+    } else if (Number(item.published_version || 0) < 1) {
+      await tx('UPDATE documents SET status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2', [decision, item.document_id]);
+    } else {
+      await tx('UPDATE documents SET updated_at=CURRENT_TIMESTAMP WHERE id=$1', [item.document_id]);
+    }
+    await tx(
+      'INSERT INTO moderation_events(document_id,version_id,moderator_id,action,note) VALUES($1,$2,$3,$4,$5)',
+      [item.document_id, item.version_id, req.user.id, decision, note || null]
+    );
+    return { ...item, decision, note };
+  });
+  if (review.notFound) return res.status(404).json({ error: 'Version en attente introuvable.' });
+  if (review.stale) return res.status(409).json({ error: 'Une version plus récente est déjà déposée. Examinez la dernière version pour éviter de publier un document obsolète.' });
+  const decisionText = decision === 'published' ? 'publiée' : decision === 'rejected' ? 'refusée' : 'à corriger';
+  await notify(review.owner_id, 'Décision de modération', `La version ${review.version_number} de « ${review.title} » a été ${decisionText}. ${note}`, review.document_id);
+  if (decision === 'published' && Number(review.published_version || 0) > 0) {
+    await notifyFollowers(
+      review.document_id, Number(review.owner_id), 'Nouvelle version disponible',
+      `La version ${review.version_number} de « ${review.title} » vient d’être validée.`
+    );
+  } else if (decision === 'published') {
+    await notifyFollowers(review.document_id, Number(review.owner_id), 'Nouvelle ressource publiée', `La fiche « ${review.title} » est disponible dans la bibliothèque.`);
+  }
+  await audit(req.user.id, 'document_version_reviewed', 'document', review.document_id, { version: review.version_number, decision });
+  res.json({ ok: true });
+}));
+
+// Alertes internes et suivi de lecture.
+app.get('/api/notifications', requireAuth, asyncRoute(async (req, res) => {
+  const { rows } = await query('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [req.user.id]);
+  res.json({ notifications: rows });
+}));
+app.post('/api/notifications/:id/read', requireAuth, asyncRoute(async (req, res) => {
+  await query('UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2', [req.params.id, req.user.id]);
+  res.json({ ok: true });
+}));
+app.post('/api/notifications/read-all', requireAuth, asyncRoute(async (req, res) => {
+  await query('UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND read_at IS NULL', [req.user.id]);
+  res.json({ ok: true });
+}));
+
+// Frontend PWA.
+app.use('/assets', express.static(path.join(root, 'dist/assets'), { immutable: true, maxAge: '1y' }));
+app.get('/sw.js', (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(root, 'public/sw.js'));
+});
+app.use(express.static(path.join(root, 'dist'), { index: false }));
+app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist/index.html')));
+
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `Le PDF dépasse la limite de ${process.env.MAX_UPLOAD_MB || 20} Mo.` });
+  if (error.message === 'Seuls les fichiers PDF sont acceptés.') return res.status(415).json({ error: error.message });
+  const status = Number(error.statusCode) >= 400 && Number(error.statusCode) < 600 ? Number(error.statusCode) : 500;
+  res.status(status).json({ error: status === 500 ? 'Une erreur serveur est survenue. Consultez les journaux Render.' : (error.message || 'Requête invalide.') });
 });
 
 const port = process.env.PORT || 10000;
 await runMigrations();
-app.listen(port, () => console.log(`SÉCU'APN API démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.2 démarrée sur ${port}; base Turso connectée.`));

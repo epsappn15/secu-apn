@@ -3,8 +3,7 @@ import session from 'express-session';
 
 const databaseUrl = process.env.TURSO_DATABASE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
-
-if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
+if (!databaseUrl || !authToken) {
   throw new Error('TURSO_DATABASE_URL et TURSO_AUTH_TOKEN doivent être configurés avant de démarrer SÉCU’APN.');
 }
 
@@ -54,7 +53,7 @@ export async function withTransaction(callback) {
     await transaction.commit();
     return result;
   } catch (error) {
-    try { await transaction.rollback(); } catch { /* preserve original error */ }
+    try { await transaction.rollback(); } catch { /* conserve l'erreur initiale */ }
     throw error;
   }
 }
@@ -67,7 +66,19 @@ export async function runMigrations() {
   const sql = await fs.readFile(path.join(here, 'migrations/001_initial.sql'), 'utf8');
   const statements = sql.split(';').map((part) => part.trim()).filter(Boolean);
   for (const statement of statements) await query(statement);
-  console.log('Schéma Turso vérifié.');
+
+  // Migration additive et idempotente : conserve les bases déjà créées en production.
+  const columns = await query('PRAGMA table_info(documents)');
+  if (!columns.rows.some((column) => column.name === 'published_version')) {
+    await query('ALTER TABLE documents ADD COLUMN published_version INTEGER NOT NULL DEFAULT 0');
+  }
+  await query(`UPDATE documents SET published_version=current_version
+               WHERE status='published' AND published_version=0`);
+  await query(`CREATE INDEX IF NOT EXISTS document_versions_status_idx
+               ON document_versions(status, created_at DESC)`);
+  await query(`CREATE INDEX IF NOT EXISTS saved_documents_document_idx
+               ON saved_documents(document_id)`);
+  console.log('Schéma Turso vérifié (migration v1.2 incluse).');
 }
 
 export class TursoSessionStore extends session.Store {
