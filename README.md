@@ -172,3 +172,9 @@ Pour réparer le compte qui affiche « Ce compte doit être réinitialisé », r
 ## V1.3.7 — Accès Administration visible en permanence
 
 Le bouton « Administration » est maintenant indépendant du menu hamburger : il reste visible en permanence sur ordinateur et mobile. Son affichage ne confère aucun privilège ; les actions administratives restent soumises à une session authentifiée et aux rôles `admin` / `moderator` côté interface et côté API. La version du cache PWA est renouvelée pour éviter de conserver l'ancienne navigation après mise à jour.
+
+## Version 1.3.8
+Cette version normalise les noms de colonnes retournés par Turso (y compris les schémas historiques en majuscules), ce qui fiabilise la lecture de `password_hash`, `role` et `status`. La récupération administrateur ciblée par variables Render est plus robuste et ne bloque plus le démarrage du service en cas d'incohérence : elle émet un diagnostic non sensible. Aucun document ni compte non ciblé n'est supprimé.
+
+## Version 1.3.8 — Correctif Turso / connexion administrateur
+La couche de données normalise maintenant les noms de colonnes issus des schémas SQLite/Turso historiques, y compris les colonnes renvoyées en majuscules. Le bootstrap du compte explicitement défini dans Render contrôle hash, rôle et statut après mise à jour. Si une anomalie résiduelle subsiste, le service reste en ligne et produit un diagnostic non sensible dans les logs. Aucune table ni donnée documentaire n'est supprimée. Voir `GUIDE-MISE-A-JOUR-V1.3.8.md`.

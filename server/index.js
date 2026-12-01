@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.6' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.8' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -676,35 +676,45 @@ async function bootstrapInitialAdminFromEnvironment() {
               CASE WHEN role='admin' THEN 0 ELSE 1 END, id ASC`,
     [email]
   );
-  const target = targetRows[0];
-  const hasAnyValidHash = targetRows.some((row) => isValidBcryptHash(row.password_hash));
+  const targetAlreadyReady = targetRows.length > 0 && targetRows.every((row) =>
+    isValidBcryptHash(row.password_hash) && String(row.role || '').trim().toLowerCase() === 'admin' &&
+    String(row.status || '').trim().toLowerCase() === 'approved'
+  );
 
-  // Réparation du compte désigné explicitement dans Render :
-  // L'adresse et le mot de passe sont explicitement définis par le propriétaire
-  // du service dans les variables privées Render : si le compte ciblé existe
-  // mais ne possède pas de hash bcrypt valide, il est réparé et promu admin.
-  // Cela permet la récupération après une création initiale incomplète, même
-  // si un marqueur de bootstrap antérieur ou un autre compte admin existe.
-  // Un compte avec un hash bcrypt valide n'est jamais réinitialisé ici.
-  const { rows: existingAdmins } = await query("SELECT id,email,password_hash FROM users WHERE role='admin' LIMIT 1");
-  const shouldRepairTarget = Boolean(targetRows.length && !hasAnyValidHash);
+  // L'administrateur explicitement désigné dans Render est la référence de
+  // récupération. Si son compte existe mais que hash, rôle OU statut sont
+  // incohérents, on les répare. On ne modifie pas les autres comptes.
+  // La normalisation des noms de colonnes dans db.js prend en charge les
+  // schémas Turso hérités dont les identifiants étaient en majuscules.
+  const { rows: existingAdmins } = await query("SELECT id,email,password_hash FROM users WHERE lower(trim(role))='admin' LIMIT 1");
+  const shouldRepairTarget = Boolean(targetRows.length && !targetAlreadyReady);
   if (shouldRepairTarget) {
     const passwordHash = await bcrypt.hash(password, 12);
-    await query(
+    const updateResult = await query(
       `UPDATE users SET password_hash=$1,display_name=$2,role='admin',status='approved',
        approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),approved_by=NULL
        WHERE lower(trim(email))=$3`,
       [passwordHash, displayName, email]
     );
     const { rows: verifiedRows } = await query(
-      'SELECT id,password_hash,role,status FROM users WHERE lower(trim(email))=$1',
+      'SELECT id,email,password_hash,role,status FROM users WHERE lower(trim(email))=$1 ORDER BY id ASC',
       [email]
     );
     const verified = verifiedRows.length > 0 && verifiedRows.every((row) =>
-      isValidBcryptHash(row.password_hash) && row.role === 'admin' && row.status === 'approved'
+      isValidBcryptHash(row.password_hash) && String(row.role || '').trim().toLowerCase() === 'admin' &&
+      String(row.status || '').trim().toLowerCase() === 'approved'
     );
     if (!verified) {
-      throw new Error(`Récupération administrateur non vérifiée pour ${email} : ${verifiedRows.length} ligne(s) relue(s), hash/role/status incohérent(s).`);
+      const diagnostics = verifiedRows.map((row) => ({
+        id: row.id,
+        hashType: typeof row.password_hash,
+        hashLength: typeof row.password_hash === 'string' ? row.password_hash.length : null,
+        role: String(row.role ?? ''),
+        status: String(row.status ?? '')
+      }));
+      console.error(`Récupération administrateur non vérifiée pour ${email}. Lignes=${verifiedRows.length}, mises à jour=${updateResult.rowsAffected ?? updateResult.rowCount ?? 'inconnues'}. Diagnostic non sensible: ${JSON.stringify(diagnostics)}`);
+      console.error('Le service reste disponible pour le diagnostic. Vérifiez la structure de la table users dans Turso et les variables BOOTSTRAP_ADMIN_* dans Render.');
+      return;
     }
     await query(
       'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP',
@@ -765,4 +775,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.6 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.8 démarrée sur ${port}; base Turso connectée.`));

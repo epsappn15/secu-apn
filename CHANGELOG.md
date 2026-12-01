@@ -94,3 +94,10 @@
 - Les contenus administratifs restent soumis aux rôles et protections serveur déjà en place.
 - Version du cache PWA incrémentée afin de forcer le renouvellement des ressources sur les appareils installés.
 - Aucun changement de schéma Turso ni suppression de données.
+
+## 1.3.8 — Normalisation des champs Turso et récupération administrateur
+- Normalisation des noms de propriétés retournées par Turso en minuscules.
+- Conversion défensive des hashes `password_hash` stockés en BLOB UTF-8.
+- Vérification normalisée des rôles et statuts administrateur.
+- Récupération ciblée si le hash, le rôle ou le statut du compte désigné sont incohérents.
+- Le démarrage n'est plus interrompu par une vérification d'administration en échec ; un diagnostic non sensible est consigné.
