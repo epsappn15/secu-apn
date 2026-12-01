@@ -83,3 +83,8 @@ CREATE INDEX IF NOT EXISTS documents_public_idx ON documents(status, updated_at 
 CREATE INDEX IF NOT EXISTS versions_document_idx ON document_versions(document_id, version_number DESC);
 CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS user_sessions_expiry_idx ON user_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

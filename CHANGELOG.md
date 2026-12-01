@@ -34,3 +34,15 @@
 - Journal d’activité consultable par l’administrateur.
 - Parcours de navigation différencié entre administrateur et modérateur.
 - Initialisation du premier administrateur simplifiée par le script Render Shell ; génération d’un mot de passe robuste affiché une fois.
+
+
+## 1.3.1 — Initialisation administrateur compatible Render Free
+- Remplacement de la dépendance au Shell Render pour la création du premier admin par un bootstrap sécurisé via variables d’environnement.
+- Ajout d’une table `app_meta` et d’un marqueur de bootstrap durable dans Turso.
+- Le mot de passe n’est pas journalisé et le bootstrap ne s’exécute qu’une seule fois.
+
+## 1.3.1 — Initialisation administrateur compatible Render Free
+- Création du premier administrateur par variables d’environnement Render, sans Shell.
+- Marqueur de bootstrap durable enregistré dans Turso, pour une initialisation strictement unique.
+- Aucun mot de passe n’est écrit dans les logs ; les variables temporaires sont à supprimer après la première connexion.
+- Mise à jour du numéro de version API et des caches PWA.

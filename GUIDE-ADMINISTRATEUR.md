@@ -1,22 +1,22 @@
-# Guide de mise en service de l’espace administrateur SÉCU’APN
+# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.1
 
-## 1. Créer le premier compte administrateur
+## 1. Créer le premier compte administrateur sans Shell Render
 
-Cette opération ne se fait pas dans l’écran public d’inscription : les inscriptions publiques créent volontairement des comptes éducateurs en attente. Le premier compte administrateur doit être initialisé depuis le Shell du service Render.
+Les services web gratuits Render ne proposent pas de Shell. Le premier compte peut être créé à l’aide de variables d’environnement.
 
 1. Ouvrir https://dashboard.render.com/ et sélectionner le service `secu-apn`.
-2. Dans le menu du service, ouvrir **Shell**.
-3. Exécuter (en adaptant l’adresse e-mail et le nom) :
+2. Ouvrir **Environment** puis **Environment Variables**.
+3. Ajouter les variables suivantes :
+   - `BOOTSTRAP_ADMIN_EMAIL` : adresse e-mail d’administration ;
+   - `BOOTSTRAP_ADMIN_NAME` : nom affiché (ex. `Nicolas Hayer`) ;
+   - `BOOTSTRAP_ADMIN_PASSWORD` : mot de passe unique d’au moins 16 caractères. Utiliser un gestionnaire de mots de passe.
+4. Choisir **Save, rebuild, and deploy**. À son démarrage, l’application exécute la migration puis crée le compte d’administration dans Turso. Si cette base possède déjà un administrateur ou si l’initialisation a déjà été faite, le mécanisme ne modifie aucun compte.
+5. Après le déploiement réussi, se connecter sur https://secu-apn.onrender.com avec l’adresse et le mot de passe saisis.
+6. Après avoir vérifié l’accès à l’onglet **Administration**, revenir dans les variables Render et supprimer les trois variables `BOOTSTRAP_ADMIN_*`, puis enregistrer. Le marqueur stocké dans Turso rend cette suppression sûre : le compte administrateur reste actif.
 
-   ```bash
-   npm run admin:create -- admin@exemple.fr "Nicolas Hayer"
-   ```
+Le mot de passe n’est jamais écrit dans les logs, ni dans le code. Ne pas le transmettre par message.
 
-4. Le script crée le compte ou transforme le compte existant de cette adresse en administrateur validé. Il génère un mot de passe fort, affiché une seule fois dans le Shell. Le copier immédiatement dans un gestionnaire de mots de passe.
-5. Ouvrir https://secu-apn.onrender.com, aller dans **Mon espace** et se connecter avec cette adresse et ce mot de passe.
-6. L’onglet **Administration** apparaît après connexion.
-
-**Attention :** ne relancer cette commande que pour réinitialiser volontairement le mot de passe et les droits de cet administrateur. Elle change le mot de passe du compte si l’adresse existe déjà. Ne pas communiquer le mot de passe dans un message ou dans GitHub.
+> Si un compte administrateur existe déjà, le mécanisme de bootstrap est ignoré. Pour réinitialiser un compte administrateur existant, utiliser une procédure de récupération distincte et contrôlée ; ne pas activer un deuxième bootstrap.
 
 ## 2. Vue d’ensemble
 

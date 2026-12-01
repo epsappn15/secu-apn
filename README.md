@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.3.0
+# SÉCU’APN — version 1.3.1
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,14 +9,14 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Fonctions livrées en version 1.3.0
+## Fonctions livrées en version 1.3.1
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
 - Connexion avec mot de passe haché et session conservée dans Turso.
 - Tableau d’administration des comptes : validation, refus, suspension et attribution du rôle modérateur.
 - Notifications internes lors d’une décision de validation ou de suspension.
-- Création du premier administrateur par commande Render Shell.
+- Création du premier administrateur par variables d’environnement Render, sans Shell (compatible avec un service Render gratuit).
 
 ### 2. Bibliothèque et modération documentaire
 - Dépôt PDF par un compte validé, limite par défaut de 20 Mo.
@@ -58,24 +58,20 @@ Render utilise `render.yaml`. Pour le service web :
 
 Les migrations de schéma compatibles avec les bases existantes s’exécutent au démarrage. La migration tente d’ajouter `published_version` et ignore uniquement l’erreur SQLite précise « duplicate column name » si cette colonne existe déjà ; elle reprend ensuite la version actuelle des fiches déjà publiées. Cette opération est répétable et conserve les données existantes.
 
-## Premier administrateur et accès à l’espace administrateur
+## Premier administrateur et accès à l’espace administrateur (sans Shell Render)
 
-L’onglet **Administration** est réservé aux comptes dont le rôle est `admin` ou `moderator`. Il apparaît dans la navigation après connexion. Pour initialiser le premier administrateur (ou promouvoir un compte existant à partir de son adresse e-mail) :
+Les services web Render gratuits ne disposent pas de Shell. Le premier administrateur peut toutefois être créé de manière sécurisée au démarrage, à l’aide de variables d’environnement saisies dans le tableau de bord Render.
 
-1. Ouvrir le service `secu-apn` dans le tableau de bord Render.
-2. Ouvrir le **Shell** du service (pas l’onglet Logs).
-3. Exécuter une seule fois la commande suivante en remplaçant l’adresse et le nom :
+1. Ouvrir https://dashboard.render.com/ et sélectionner le service `secu-apn`.
+2. Ouvrir **Environment** puis **Environment Variables** et ajouter :
+   - `BOOTSTRAP_ADMIN_EMAIL` : l’adresse e-mail qui servira à se connecter ;
+   - `BOOTSTRAP_ADMIN_NAME` : le nom affiché (par exemple `Nicolas Hayer`) ;
+   - `BOOTSTRAP_ADMIN_PASSWORD` : un mot de passe unique d’au moins 16 caractères. Choisir une longue phrase secrète ou un mot de passe aléatoire généré par un gestionnaire de mots de passe.
+3. Choisir **Save, rebuild, and deploy**. Au démarrage, l’application crée ou promeut le compte indiqué au rôle `admin`, enregistre un marqueur permanent dans Turso et ne recommence pas cette opération aux déploiements suivants. Si un compte administrateur existe déjà, l’initialisation est ignorée.
+4. Une fois le déploiement terminé, ouvrir https://secu-apn.onrender.com, choisir **Mon espace** et se connecter avec l’adresse et le mot de passe choisis.
+5. Après la première connexion réussie, revenir dans **Environment** et supprimer les trois variables `BOOTSTRAP_ADMIN_*`, puis enregistrer. Le marqueur dans Turso empêche une nouvelle initialisation.
 
-```bash
-npm run admin:create -- admin@exemple.fr "Nicolas Hayer"
-```
-
-Le script crée ou met à jour ce compte avec le rôle `admin`, génère un mot de passe aléatoire robuste et l’affiche une seule fois dans le Shell. **Le copier immédiatement dans un gestionnaire de mots de passe.** La commande modifie le mot de passe du compte si l’adresse existe déjà. Ne pas relancer la commande après l’initialisation, sauf pour réinitialiser volontairement ce compte administrateur.
-
-Si un mot de passe choisi est nécessaire, définir `ADMIN_PASSWORD` dans l’environnement du Shell avec une valeur d’au moins 14 caractères avant d’exécuter la commande. Ne jamais placer le mot de passe dans le dépôt GitHub.
-
-4. Ouvrir l’application, choisir **Mon espace**, puis se connecter avec l’adresse et le mot de passe affiché.
-5. L’onglet **Administration** devient visible dans la barre de navigation.
+**Sécurité :** ne jamais communiquer le mot de passe dans une conversation, ne pas l’ajouter au dépôt GitHub et ne pas le placer dans le README. Les variables Render sont conçues pour conserver les secrets hors du code source. Le script `npm run admin:create` reste disponible pour les environnements où un Shell est accessible, mais il n’est pas nécessaire sur Render Free.
 
 ### Fonctions de l’espace administrateur
 
@@ -133,3 +129,10 @@ Le logo est utilisé tel que fourni, en conservant ses proportions et son espace
 - Navigation administrateur séparant Vue d’ensemble, Comptes utilisateurs, Modération et Journal d’activité.
 - Script de création du premier administrateur simplifié : le mot de passe est généré aléatoirement et affiché une seule fois. Le script peut également promouvoir un compte existant par adresse e-mail.
 - Les modérateurs disposent uniquement de la file de modération ; ils ne peuvent pas accéder à la gestion des comptes ou au journal.
+
+
+## Version 1.3.1 — Initialisation administrateur sans Shell
+
+- Ajout d’un mécanisme de création du premier administrateur à partir de variables Render (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`).
+- Initialisation exécutée une seule fois et protégée par un marqueur conservé dans Turso ; aucun mot de passe n’est écrit dans les journaux.
+- Compatible avec les services Render Free qui ne proposent pas d’accès Shell.

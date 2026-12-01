@@ -1,15 +1,13 @@
-# Recette fonctionnelle SÉCU’APN 1.3.0
+# Recette fonctionnelle SÉCU’APN 1.3.1
 
-## A. Mise en service de l'administrateur
+## A. Mise en service de l'administrateur (compatible Render Free)
 
-1. Déployer la version 1.3.0 sur Render et vérifier `GET /api/health`.
-2. Dans le Shell du service Render, exécuter une seule fois :
-   ```bash
-   npm run admin:create -- admin@exemple.fr "Nicolas Hayer"
-   ```
-3. Copier immédiatement le mot de passe généré dans un gestionnaire de mots de passe.
-4. Se connecter à SÉCU’APN via **Mon espace**.
-5. Vérifier que l'entrée **Administration** apparaît dans le menu.
+1. Déployer la version 1.3.1 sur Render et vérifier `GET /api/health`.
+2. Dans Render, ouvrir le service `secu-apn` puis **Environment → Environment Variables**.
+3. Ajouter `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD` (16 caractères minimum). Ne pas les mettre dans GitHub.
+4. Cliquer sur **Save, rebuild, and deploy**. Le serveur crée le premier compte admin si aucun administrateur n’existe et enregistre un marqueur dans Turso pour que l’opération ne se répète pas.
+5. Se connecter à SÉCU’APN via **Mon espace** puis supprimer les trois variables `BOOTSTRAP_ADMIN_*` dans Render et enregistrer.
+6. Vérifier que l'entrée **Administration** apparaît dans le menu.
 
 ## B. Tableau de bord
 

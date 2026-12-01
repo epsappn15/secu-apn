@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.0' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.1' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -562,6 +562,82 @@ app.use((error, _req, res, _next) => {
   res.status(status).json({ error: status === 500 ? 'Une erreur serveur est survenue. Consultez les journaux Render.' : (error.message || 'Requête invalide.') });
 });
 
+async function bootstrapInitialAdminFromEnvironment() {
+  const email = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  const displayName = String(process.env.BOOTSTRAP_ADMIN_NAME || 'Nicolas Hayer').trim();
+  const password = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
+  const provided = Boolean(email || password || process.env.BOOTSTRAP_ADMIN_NAME);
+
+  // No bootstrap variables: normal operation, including all subsequent deploys.
+  if (!provided) return;
+  if (!email || !password) {
+    throw new Error('Initialisation admin incomplète : renseignez BOOTSTRAP_ADMIN_EMAIL et BOOTSTRAP_ADMIN_PASSWORD dans Render.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('BOOTSTRAP_ADMIN_EMAIL ne contient pas une adresse e-mail valide.');
+  }
+  if (password.length < 16) {
+    throw new Error('BOOTSTRAP_ADMIN_PASSWORD doit comporter au moins 16 caractères.');
+  }
+  if (!displayName || displayName.length > 120) {
+    throw new Error('BOOTSTRAP_ADMIN_NAME doit comporter entre 1 et 120 caractères.');
+  }
+
+  const markerKey = 'initial_admin_bootstrap_v1_completed';
+  const { rows: markers } = await query('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
+  if (markers.length) {
+    console.log('Initialisation administrateur déjà effectuée ; variables de bootstrap ignorées.');
+    return;
+  }
+
+  const { rows: existingAdmins } = await query("SELECT id FROM users WHERE role='admin' LIMIT 1");
+  if (existingAdmins.length) {
+    await query(
+      'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
+      [markerKey, 'skipped-existing-admin']
+    );
+    console.log('Initialisation administrateur ignorée : un administrateur existe déjà.');
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  await withTransaction(async (tx) => {
+    const { rows: markerCheck } = await tx('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
+    if (markerCheck.length) return;
+    const { rows: adminCheck } = await tx("SELECT id FROM users WHERE role='admin' LIMIT 1");
+    if (adminCheck.length) {
+      await tx(
+        'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
+        [markerKey, 'skipped-existing-admin']
+      );
+      return;
+    }
+    await tx(
+      `INSERT INTO users(email,password_hash,display_name,role,status,approved_at,approved_by)
+       VALUES($1,$2,$3,'admin','approved',CURRENT_TIMESTAMP,NULL)
+       ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,
+       display_name=excluded.display_name,role='admin',status='approved',
+       approved_at=CURRENT_TIMESTAMP,approved_by=NULL`,
+      [email, passwordHash, displayName]
+    );
+    const { rows: adminRows } = await tx('SELECT id FROM users WHERE email=$1', [email]);
+    if (adminRows[0]) {
+      await tx(
+        `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
+         VALUES($1,'admin_bootstrap_env','user',$1,$2)`,
+        [adminRows[0].id, JSON.stringify({ email })]
+      );
+    }
+    await tx(
+      'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
+      [markerKey, `created:${email}`]
+    );
+  });
+  console.log(`Compte administrateur initialisé via variables Render : ${email}.`);
+  console.log('Connectez-vous une première fois, puis supprimez BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_NAME et BOOTSTRAP_ADMIN_PASSWORD des variables Render.');
+}
+
 const port = process.env.PORT || 10000;
 await runMigrations();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.0 démarrée sur ${port}; base Turso connectée.`));
+await bootstrapInitialAdminFromEnvironment();
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.1 démarrée sur ${port}; base Turso connectée.`));
