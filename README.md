@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.3.2
+# SÉCU’APN — version 1.3.3
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,7 +9,11 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Fonctions livrées en version 1.3.2
+## Correctif V1.3.3
+- La migration des colonnes `users.password_hash` et `documents.published_version` est tolérante aux colonnes déjà présentes, ce qui évite l’arrêt du serveur sur les bases Turso déjà migrées.
+- Aucun compte, document ou fichier existant n’est supprimé.
+
+## Fonctions livrées en version 1.3.3
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
@@ -138,7 +142,7 @@ Le logo est utilisé tel que fourni, en conservant ses proportions et son espace
 - Compatible avec les services Render Free qui ne proposent pas d’accès Shell.
 
 
-## Version 1.3.2 — Réparation du mot de passe administrateur
+## Version 1.3.3 — Réparation du mot de passe administrateur
 
 - Migration additive qui ajoute `users.password_hash` si une base Turso préexistante ne contient pas cette colonne.
 - Reprise d'un hash bcrypt existant depuis quelques noms de colonne historiques connus ; aucun mot de passe en clair n'est copié.

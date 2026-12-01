@@ -1,3 +1,12 @@
+# Journal des modifications
+
+## V1.3.3 — Migration Turso idempotente
+- Corrige le démarrage lorsque `users.password_hash` existe déjà dans Turso.
+- Vérifie les colonnes via `PRAGMA table_info` et traite uniquement l'erreur précise de colonne dupliquée comme un état déjà migré.
+- Applique la même protection à `documents.published_version`.
+- Ne supprime aucune table ni aucun enregistrement.
+- Conserve le bootstrap administrateur sans accès au Shell Render.
+
 # Historique des versions
 
 ## 1.2.0 — Parcours métier complets

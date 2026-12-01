@@ -1,4 +1,4 @@
-# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.2
+# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.3
 
 ## 1. Créer le premier compte administrateur sans Shell Render
 
@@ -41,8 +41,12 @@ Le **Journal d’activité** conserve les opérations d’administration et de m
 - Éducateur : contribution documentaire après validation de son compte.
 
 
-## Réparation d'un compte existant sans hash (V1.3.2)
+## Réparation d'un compte existant sans hash (V1.3.3)
 
 Si une tentative précédente de création admin a laissé un compte sans hash, conserver/renseigner dans Render les variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD` avec l'adresse exacte du compte administrateur à réparer. La migration ajoute `password_hash` si elle manque. Au démarrage, le bootstrap répare le compte désigné uniquement si son hash est absent/invalide et qu'aucun autre administrateur distinct n'est présent. Un compte disposant déjà d'un hash valide n'est pas réinitialisé.
 
 Après une connexion réussie, supprimer les trois variables `BOOTSTRAP_ADMIN_*` dans Render. Ne jamais communiquer le mot de passe.
+
+
+## Mise à jour V1.3.3
+La migration du schéma est idempotente : si `password_hash` ou `published_version` existe déjà, elle ne tente pas de le recréer et ne supprime aucune donnée. Conserver les variables Turso et le bootstrap administrateur pendant le déploiement.

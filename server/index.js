@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.2' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.3' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -678,4 +678,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.2 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.3 démarrée sur ${port}; base Turso connectée.`));

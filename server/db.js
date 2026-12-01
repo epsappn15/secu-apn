@@ -58,6 +58,44 @@ export async function withTransaction(callback) {
   }
 }
 
+async function getTableColumns(tableName) {
+  // Les noms de tables sont des constantes internes, jamais des valeurs utilisateur.
+  const { rows } = await query(`PRAGMA table_info(${tableName})`);
+  const columns = new Map();
+  for (const row of rows) {
+    // La couche compat Turso peut présenter les clés de colonnes avec une
+    // casse différente selon sa version. On recherche explicitement la clé name.
+    const entry = Object.entries(row || {}).find(([key]) => key.toLowerCase() === 'name');
+    const actualName = entry ? String(entry[1] ?? '') : '';
+    if (actualName) columns.set(actualName.toLowerCase(), actualName);
+  }
+  return columns;
+}
+
+async function ensureColumn(tableName, columnName, definition) {
+  const columns = await getTableColumns(tableName);
+  if (columns.has(columnName.toLowerCase())) return false;
+
+  try {
+    await query(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+    console.log(`Migration Turso : colonne ${tableName}.${columnName} ajoutée.`);
+    return true;
+  } catch (error) {
+    // Défense contre le cas observé en production : certaines réponses PRAGMA
+    // ne remontent pas les noms attendus ; une colonne déjà présente déclenche
+    // alors SQLITE_ERROR. Cette erreur précise est considérée comme succès.
+    const message = String(error?.message || '');
+    const duplicatePrefix = 'duplicate column name:';
+    const duplicateName = message.toLowerCase().split(duplicatePrefix)[1]
+      ?.trim().replace(/^[\"']|[\"']$/g, '');
+    if (duplicateName === columnName.toLowerCase()) {
+      console.log(`Migration Turso : colonne ${tableName}.${columnName} déjà présente, aucune modification nécessaire.`);
+      return false;
+    }
+    throw error;
+  }
+}
+
 export async function runMigrations() {
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
@@ -67,19 +105,10 @@ export async function runMigrations() {
   const statements = sql.split(';').map((part) => part.trim()).filter(Boolean);
   for (const statement of statements) await query(statement);
 
-  // Compatibilité avec les bases Turso créées par d'anciens prototypes :
-  // certaines tables users préexistantes ne possédaient pas password_hash.
-  // On ajoute la colonne si nécessaire sans supprimer ni réinitialiser les comptes.
-  const { rows: userColumnRows } = await query('PRAGMA table_info(users)');
-  const userColumns = new Map(userColumnRows.map((column) => {
-    const actualName = String(column.name || column.Name || '');
-    return [actualName.toLowerCase(), actualName];
-  }));
-  if (!userColumns.has('password_hash')) {
-    await query('ALTER TABLE users ADD COLUMN password_hash TEXT');
-    userColumns.set('password_hash', 'password_hash');
-    console.warn('Migration utilisateurs : colonne password_hash ajoutée. Les comptes concernés seront réinitialisés par le bootstrap administrateur.');
-  }
+  // Compatibilité ascendante : l'ajout est idempotent, y compris si PRAGMA
+  // ne reflète pas correctement la structure sur une ancienne version Turso.
+  await ensureColumn('users', 'password_hash', 'TEXT');
+  const userColumns = await getTableColumns('users');
 
   // Si une ancienne version stockait déjà un hash sous un autre nom, le reprendre
   // uniquement lorsqu'il s'agit clairement d'un hash bcrypt ; ne jamais convertir
@@ -96,24 +125,15 @@ export async function runMigrations() {
     );
   }
 
-  // Migration additive et idempotente : conserve les bases déjà créées en production.
-  // Selon la version du client libSQL, PRAGMA table_info peut exposer ses colonnes
-  // sous une forme différente. On tente donc l'ALTER TABLE et on ne tolère que
-  // l'erreur SQLite précise indiquant que la colonne existe déjà.
-  try {
-    await query('ALTER TABLE documents ADD COLUMN published_version INTEGER NOT NULL DEFAULT 0');
-  } catch (error) {
-    if (!/duplicate column name:\s*published_version/i.test(String(error?.message || ''))) {
-      throw error;
-    }
-  }
+  // Même protection pour la version publiée des documents.
+  await ensureColumn('documents', 'published_version', 'INTEGER NOT NULL DEFAULT 0');
   await query(`UPDATE documents SET published_version=current_version
                WHERE status='published' AND published_version=0`);
   await query(`CREATE INDEX IF NOT EXISTS document_versions_status_idx
                ON document_versions(status, created_at DESC)`);
   await query(`CREATE INDEX IF NOT EXISTS saved_documents_document_idx
                ON saved_documents(document_id)`);
-  console.log('Schéma Turso vérifié (migration v1.3.2 incluse).');
+  console.log('Schéma Turso vérifié (migration v1.3.3 incluse).');
 }
 
 export class TursoSessionStore extends session.Store {
