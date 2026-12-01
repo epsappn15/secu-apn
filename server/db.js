@@ -68,9 +68,15 @@ export async function runMigrations() {
   for (const statement of statements) await query(statement);
 
   // Migration additive et idempotente : conserve les bases déjà créées en production.
-  const columns = await query('PRAGMA table_info(documents)');
-  if (!columns.rows.some((column) => column.name === 'published_version')) {
+  // Selon la version du client libSQL, PRAGMA table_info peut exposer ses colonnes
+  // sous une forme différente. On tente donc l'ALTER TABLE et on ne tolère que
+  // l'erreur SQLite précise indiquant que la colonne existe déjà.
+  try {
     await query('ALTER TABLE documents ADD COLUMN published_version INTEGER NOT NULL DEFAULT 0');
+  } catch (error) {
+    if (!/duplicate column name:\s*published_version/i.test(String(error?.message || ''))) {
+      throw error;
+    }
   }
   await query(`UPDATE documents SET published_version=current_version
                WHERE status='published' AND published_version=0`);
@@ -78,7 +84,7 @@ export async function runMigrations() {
                ON document_versions(status, created_at DESC)`);
   await query(`CREATE INDEX IF NOT EXISTS saved_documents_document_idx
                ON saved_documents(document_id)`);
-  console.log('Schéma Turso vérifié (migration v1.2 incluse).');
+  console.log('Schéma Turso vérifié (migration v1.2.2 incluse).');
 }
 
 export class TursoSessionStore extends session.Store {

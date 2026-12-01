@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.2.0
+# SÉCU’APN — version 1.2.2
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,7 +9,7 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Fonctions livrées en version 1.2.0
+## Fonctions livrées en version 1.2.2
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
@@ -56,7 +56,7 @@ Render utilise `render.yaml`. Pour le service web :
 - Health check : `/api/health`
 - Dossier des fichiers : `/var/data/documents`
 
-Les migrations de schéma compatibles avec les bases existantes s’exécutent au démarrage. La migration ajoute `published_version` si la base Turso existante ne possède pas encore cette colonne et reprend la version actuelle des fiches déjà publiées.
+Les migrations de schéma compatibles avec les bases existantes s’exécutent au démarrage. La migration tente d’ajouter `published_version` et ignore uniquement l’erreur SQLite précise « duplicate column name » si cette colonne existe déjà ; elle reprend ensuite la version actuelle des fiches déjà publiées. Cette opération est répétable et conserve les données existantes.
 
 ## Premier administrateur
 

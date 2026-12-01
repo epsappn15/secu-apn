@@ -1,4 +1,4 @@
-# Recette fonctionnelle SÉCU’APN 1.2.0
+# Recette fonctionnelle SÉCU’APN 1.2.2
 
 Ce guide sert à vérifier les trois parcours après la mise à jour Render.
 
@@ -46,3 +46,7 @@ Ce guide sert à vérifier les trois parcours après la mise à jour Render.
 - L'alerte livrée en 1.2.0 est une notification interne à l'application, pas un e-mail ni une notification push native.
 - La conservation hors connexion dépend du navigateur et du quota de stockage de l'appareil. Le cache conserve au maximum 30 PDF par appareil.
 - Cette recette ne remplace pas une revue de sécurité, un contrôle antivirus ni une validation RGPD.
+
+
+## Correctif V1.2.2 — migration Turso
+Le démarrage est désormais compatible avec les deux situations : ancienne base sans `published_version` (la colonne est ajoutée) et base dans laquelle la colonne existe déjà (l’erreur SQLite de doublon précise est ignorée). Ne supprimez pas la base Turso et ne réinitialisez pas son contenu pour appliquer cette mise à jour.

@@ -21,3 +21,9 @@
 - Harmonisation des couleurs d'interface autour du rouge et du taupe institutionnels.
 - Ajout de la signature « Nicolas Hayer - 2026 » au pied de page.
 - Mise à jour des couleurs du navigateur, du manifeste PWA, des icônes et des caches du service worker.
+
+
+## 1.2.2 — Correctif migration Turso
+- Correction du démarrage sur les bases Turso où `published_version` existe déjà.
+- Migration idempotente : seule l’erreur SQLite de colonne déjà existante est ignorée ; les autres erreurs restent bloquantes.
+- Conservation du schéma, des comptes, des documents, des versions et des paramètres de déploiement existants.
