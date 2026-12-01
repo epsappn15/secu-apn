@@ -1,6 +1,6 @@
 {
   "name": "secu-apn",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -35,5 +35,5 @@
   "engines": {
     "node": ">=20.0.0"
   },
-  "description": "Plateforme collaborative de prévention et de sécurité des activités de pleine nature"
+  "description": "Plateforme collaborative de prévention et de sécurité des activités de pleine nature — identité visuelle Université de Poitiers"
 }

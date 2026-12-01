@@ -14,3 +14,10 @@
 - Migration Turso additive pour introduire `published_version` dans une base existante.
 - Vérification de signature PDF, limitation des tailles, contrôle Origin sur les requêtes de modification.
 - Icônes PNG PWA 192/512 et métadonnées d'installation améliorées.
+
+
+## 1.2.1 — Identité visuelle Université de Poitiers
+- Intégration du logo fourni dans l'en-tête, sans altération de ses couleurs ou proportions.
+- Harmonisation des couleurs d'interface autour du rouge et du taupe institutionnels.
+- Ajout de la signature « Nicolas Hayer - 2026 » au pied de page.
+- Mise à jour des couleurs du navigateur, du manifeste PWA, des icônes et des caches du service worker.

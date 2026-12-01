@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Bell, BookOpen, Check, CheckCircle2, Download, FileClock, FilePlus2,
-  FileText, History, LogOut, Menu, Mountain, QrCode, Search, ShieldCheck,
+  FileText, History, LogOut, Menu, QrCode, Search, ShieldCheck,
   UploadCloud, UserCheck, Users, WifiOff, X, Bookmark, BookmarkCheck, RefreshCw
 } from 'lucide-react';
 
@@ -194,7 +194,7 @@ export default function App() {
   }
   async function makeQR(docId: string) {
     const url = `${location.origin}/f/${docId}`;
-    setQr(await QRCode.toDataURL(url, { width: 280, margin: 2, color: { dark: '#173f39', light: '#ffffff' } }));
+    setQr(await QRCode.toDataURL(url, { width: 280, margin: 2, color: { dark: '#A2122A', light: '#ffffff' } }));
   }
   async function showHistory(doc: Doc) {
     try {
@@ -256,8 +256,9 @@ export default function App() {
   return <div className="shell">
     {!online && <div className="offline-banner"><WifiOff size={16}/> Mode hors connexion : les ressources enregistrées sur cet appareil restent consultables.</div>}
     <header className="topbar">
-      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('Bibliothèque'); }}>
-        <span className="brand-icon"><Mountain/></span><span><b>SÉCU’APN</b><small>SÉCURITÉ · PARTAGE · PÉDAGOGIE</small></span>
+      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('Bibliothèque'); }} aria-label="SÉCU’APN — Accueil">
+        <img className="institution-logo" src="/logos/universite-poitiers.png" alt="Université de Poitiers" />
+        <span className="brand-copy"><b>SÉCU’APN</b><small>SÉCURITÉ · PARTAGE · PÉDAGOGIE</small></span>
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
       <nav className={mobileMenu ? 'open' : ''}>
@@ -370,7 +371,12 @@ export default function App() {
       </section>}
     </main>
 
-    <footer className="site-footer"><b>SÉCU’APN</b><span>Une ressource partagée, une pratique mieux préparée.</span><small>Les documents ne remplacent pas les consignes officielles ni les formations adaptées.</small></footer>
+    <footer className="site-footer">
+      <b>SÉCU’APN</b>
+      <span>Une ressource partagée, une pratique mieux préparée.</span>
+      <small>Les documents ne remplacent pas les consignes officielles ni les formations adaptées.</small>
+      <strong className="site-credit">Nicolas Hayer - 2026</strong>
+    </footer>
 
     {qr && <div className="modal" onClick={() => setQr(null)}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close" onClick={() => setQr(null)}>×</button><h3>QR Code de la fiche</h3><img src={qr} alt="QR Code de la fiche"/><p>Scanne pour retrouver cette ressource.</p><a download="secu-apn-qr.png" href={qr}>Télécharger le QR Code</a></div></div>}
     {historyDoc && <div className="modal" onClick={() => setHistoryDoc(null)}><div className="modal-card history-modal" onClick={(event) => event.stopPropagation()}><button className="close" onClick={() => setHistoryDoc(null)}>×</button><p className="eyebrow">SUIVI DOCUMENTAIRE</p><h3>Historique des versions</h3><p className="muted">{historyDoc.title}</p>
