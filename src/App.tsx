@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Bell, BookOpen, Check, CheckCircle2, Download, FileClock, FilePlus2,
@@ -83,10 +83,8 @@ export default function App() {
   });
   const [online, setOnline] = useState(navigator.onLine);
 
-  const nav = useMemo(() => [
-    'Bibliothèque', 'Déposer', 'Mon espace', 'Alertes',
-    ...(user?.role === 'admin' || user?.role === 'moderator' ? ['Administration'] : [])
-  ], [user]);
+  // Onglet Administration toujours visible ; les contenus et API restent protégés par rôle.
+  const nav = ['Bibliothèque', 'Déposer', 'Mon espace', 'Alertes', 'Administration'];
   const unreadCount = notifications.filter((item) => !item.read_at).length;
 
   async function loadDocs() {
@@ -160,7 +158,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (tab === 'Administration') {
-      loadPending();
+      if (user?.role === 'admin' || user?.role === 'moderator') loadPending();
       if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); }
     }
   }, [tab, userFilter, user]);
@@ -285,8 +283,8 @@ export default function App() {
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
       <nav className={mobileMenu ? 'open' : ''}>
-        {nav.map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => { setTab(item); setMobileMenu(false); if (item === 'Administration') { loadPending(); if (user?.role === 'admin') loadAdminUsers(); } if (item === 'Mon espace' || item === 'Alertes') loadPersonal(); }}>
-          {item === 'Alertes' ? <>{item}{unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}</> : item}
+        {nav.map((item) => <button key={item} className={`${tab === item ? 'active' : ''} ${item === 'Administration' ? 'admin-nav-link' : ''}`} aria-label={item === 'Administration' ? 'Espace administration, accès réservé aux comptes autorisés' : item} onClick={() => { setTab(item); setMobileMenu(false); if (item === 'Administration') { if (user?.role === 'admin' || user?.role === 'moderator') loadPending(); if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); } } if (item === 'Mon espace' || item === 'Alertes') loadPersonal(); }}>
+          {item === 'Administration' ? <><ShieldCheck size={14}/>{item}</> : item === 'Alertes' ? <>{item}{unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}</> : item}
         </button>)}
       </nav>
       <div className="session">{user ? <><span>{user.displayName}</span><button className="outline small" onClick={logout}><LogOut size={15}/> Sortir</button></> : <span className="muted">Espace éducateurs</span>}</div>
@@ -368,6 +366,15 @@ export default function App() {
       </section>}
 
       {tab === 'Administration' && <section className="section">
+        {!user ? <div className="admin-access-card">
+          <p className="eyebrow">ESPACE RÉSERVÉ</p><h2>Administration SÉCU’APN</h2>
+          <div className="notice warning admin-access-notice"><ShieldCheck size={20}/><div><b>Connexion administrateur requise</b><p>Connectez-vous avec un compte administrateur ou modérateur pour accéder aux outils de gestion de la plateforme.</p></div></div>
+          <button className="primary" onClick={() => setTab('Mon espace')}>Se connecter à mon espace</button>
+        </div> : !['admin', 'moderator'].includes(user.role) ? <div className="admin-access-card">
+          <p className="eyebrow">ESPACE RÉSERVÉ</p><h2>Administration SÉCU’APN</h2>
+          <div className="notice warning admin-access-notice"><ShieldCheck size={20}/><div><b>Accès non autorisé</b><p>Votre compte est connecté en tant qu’éducateur. Les fonctions d’administration sont réservées aux administrateurs et aux modérateurs.</p></div></div>
+          <button className="outline" onClick={() => setTab('Mon espace')}>Retour à mon espace</button>
+        </div> : <>
         <p className="eyebrow">GESTION DE LA PLATEFORME</p><h2>Administration SÉCU’APN</h2>
         <div className="admin-tabs">
           {user?.role === 'admin' && <button className={adminSection === 'Vue d’ensemble' ? 'selected' : ''} onClick={() => { setAdminSection('Vue d’ensemble'); loadAdminOverview(); }}><Gauge size={16}/> Vue d’ensemble</button>}
@@ -413,6 +420,7 @@ export default function App() {
             <label className="review-note">Commentaire de modération<textarea rows={2} value={reviewNotes[item.version_id] || ''} onChange={(event) => setReviewNotes((old) => ({ ...old, [item.version_id]: event.target.value }))} placeholder="Obligatoire en cas de refus ou de corrections demandées…"/></label>
             <div className="moderation-actions"><button className="primary" onClick={() => reviewVersion(item, 'published')}><CheckCircle2 size={15}/> Publier cette version</button><button className="outline" onClick={() => reviewVersion(item, 'changes_requested')}>Demander une correction</button><button className="danger-button" onClick={() => reviewVersion(item, 'rejected')}>Refuser</button></div>
           </article>)}</div> : <div className="empty"><ShieldCheck size={34}/><h3>Aucun document en attente</h3><p>La file de modération est à jour.</p></div>}
+        </>}
         </>}
       </section>}
     </main>

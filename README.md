@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.3.4
+# SÉCU’APN — version 1.3.6
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -8,6 +8,10 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Render** : interface React/Vite, API Express/Node.js et disque persistant pour les PDF.
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
+
+## V1.3.6 — Onglet Administration permanent
+
+L’onglet « Administration » reste visible dans la navigation pour tous les visiteurs. Les visiteurs non connectés sont invités à se connecter ; les éducateurs sans rôle de gestion voient un message d’accès réservé. Les fonctions de gestion restent protégées par les contrôles de rôle du serveur. Aucun changement de schéma ni de données Turso n’est requis.
 
 ## Correctif V1.3.4
 - La migration des colonnes `users.password_hash` et `documents.published_version` est tolérante aux colonnes déjà présentes, ce qui évite l’arrêt du serveur sur les bases Turso déjà migrées.
@@ -154,3 +158,12 @@ Le logo est utilisé tel que fourni, en conservant ses proportions et son espace
 ## Récupération administrateur V1.3.4
 
 Pour réparer le compte qui affiche « Ce compte doit être réinitialisé », renseigner dans Render les variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD`. `BOOTSTRAP_ADMIN_EMAIL` doit être exactement l'adresse utilisée pour se connecter (la casse est ignorée), et le mot de passe doit comporter au moins 16 caractères. Au démarrage, si le compte existe avec un hash absent ou invalide, il est réparé et promu administrateur. Cette récupération fonctionne même si un marqueur de bootstrap existe déjà. Conserver les variables jusqu'à une connexion réussie et la vérification de l'onglet Administration, puis les supprimer. Ne jamais communiquer le mot de passe.
+
+
+## Version 1.3.5 — Réparation et vérification de la connexion administrateur
+
+- La recherche de compte utilise la même normalisation d’e-mail au démarrage et à la connexion (`lower(trim(email))`).
+- Les bases héritées contenant plusieurs lignes pour une même adresse normalisée sont gérées sans supprimer les comptes ni leurs documents.
+- La récupération à la connexion n’est déclenchée que si l’adresse et le mot de passe fournis correspondent exactement aux variables privées BOOTSTRAP_ADMIN_* configurées par le propriétaire dans Render.
+- Après écriture, le serveur relit et vérifie le hash bcrypt, le rôle admin et le statut approuvé avant d’autoriser la connexion.
+- Aucun secret n’est écrit dans les journaux.

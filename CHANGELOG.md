@@ -1,3 +1,12 @@
+## V1.3.6 — Onglet Administration permanent
+
+- L’onglet « Administration » est visible en permanence dans la navigation, que l’utilisateur soit connecté ou non.
+- Un visiteur non connecté voit une invitation à ouvrir son espace de connexion.
+- Un éducateur connecté voit une explication indiquant que les fonctions de gestion sont réservées aux administrateurs et modérateurs.
+- Les administrateurs et modérateurs conservent leurs espaces dédiés.
+- Les chargements d’API d’administration sont déclenchés uniquement pour les rôles autorisés côté interface ; les protections serveur `requireAuth`, `requireStaff` et `requireAdmin` restent inchangées.
+- Cette modification n’ajoute aucune table et ne modifie pas les données Turso.
+
 # Journal des modifications
 
 ## V1.3.4 — Migration Turso idempotente
@@ -68,3 +77,10 @@
 - Le bootstrap répare le compte exact défini dans les variables privées Render lorsqu'il existe sans hash bcrypt valide.
 - La récupération ne dépend plus de l'absence d'un marqueur de bootstrap ou d'un autre compte administrateur.
 - Un compte disposant déjà d'un hash bcrypt valide n'est jamais modifié par cette procédure.
+
+
+## V1.3.5 — Connexion et récupération administrateur robustes
+- Normalisation homogène des e-mails entre le bootstrap et la connexion.
+- Réparation sécurisée des lignes héritées en double pour la même adresse, sans suppression de données.
+- Vérification après écriture et récupération au moment de la connexion uniquement avec les identifiants secrets définis dans Render.
+- Incrément des caches PWA.

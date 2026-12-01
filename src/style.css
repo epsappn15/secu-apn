@@ -125,3 +125,14 @@ button.admin-stat-card{cursor:pointer;font:inherit}
 .admin-audit-row{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--up-line)}
 .audit-dot{width:9px;height:9px;border-radius:50%;background:var(--up-taupe);flex:none}.admin-audit-row>div{display:grid;gap:4px;flex:1;min-width:0}.admin-audit-row b{font-size:12px;color:var(--up-ink)}.admin-audit-row small,.admin-audit-row time{font-size:10px;color:var(--up-muted)}
 @media(max-width:760px){.admin-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-quick-grid{grid-template-columns:1fr}.admin-dashboard-head{align-items:flex-start;flex-direction:column}.admin-audit-row{align-items:flex-start;flex-wrap:wrap}.admin-audit-row time{margin-left:21px}}
+
+
+/* v1.3.6 — onglet Administration permanent, accès protégé par rôle */
+.topbar nav{flex-wrap:wrap}
+.topbar nav button.admin-nav-link{display:inline-flex;align-items:center;gap:6px;border:1px solid #E8C8CE;background:#FFF9FA;color:var(--up-red);font-weight:800}
+.topbar nav button.admin-nav-link.active,.topbar nav button.admin-nav-link:hover{background:var(--up-red);border-color:var(--up-red);color:#fff}
+.admin-access-card{max-width:680px;margin:12px auto;padding:30px;border:1px solid var(--up-line);border-radius:16px;background:#fff}
+.admin-access-card h2{margin-bottom:18px}
+.admin-access-notice{display:flex;align-items:flex-start;gap:12px;margin:16px 0 20px;max-width:none;line-height:1.55}
+.admin-access-notice p{margin:5px 0 0}
+@media(max-width:760px){.topbar nav{flex-wrap:nowrap}.topbar nav button.admin-nav-link{justify-content:flex-start}.admin-access-card{padding:21px}}

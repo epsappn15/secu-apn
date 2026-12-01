@@ -1,4 +1,4 @@
-# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.4
+# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.6
 
 ## 1. Créer le premier compte administrateur sans Shell Render
 
@@ -16,7 +16,7 @@ Les services web gratuits Render ne proposent pas de Shell. Le premier compte pe
 
 Le mot de passe n’est jamais écrit dans les logs, ni dans le code. Ne pas le transmettre par message.
 
-> Si le compte explicitement désigné existe sans hash bcrypt valide, la V1.3.4 le répare et le promeut administrateur. Un compte disposant déjà d’un hash bcrypt valide n’est pas réinitialisé.
+> Si le compte explicitement désigné existe sans hash bcrypt valide, la V1.3.5 le répare et le promeut administrateur. Un compte disposant déjà d’un hash bcrypt valide n’est pas réinitialisé.
 
 ## 2. Vue d’ensemble
 
@@ -41,21 +41,39 @@ Le **Journal d’activité** conserve les opérations d’administration et de m
 - Éducateur : contribution documentaire après validation de son compte.
 
 
-## Réparation d'un compte existant sans hash (V1.3.4)
+## Réparation d'un compte existant sans hash (V1.3.5)
 
 Si une tentative précédente de création admin a laissé un compte sans hash, conserver/renseigner dans Render les variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD` avec l'adresse exacte du compte administrateur à réparer. La migration ajoute `password_hash` si elle manque. Au démarrage, le bootstrap répare le compte désigné si son hash est absent ou invalide, même si un autre administrateur existe déjà. Un compte disposant déjà d'un hash valide n'est pas réinitialisé.
 
 Après une connexion réussie, supprimer les trois variables `BOOTSTRAP_ADMIN_*` dans Render. Ne jamais communiquer le mot de passe.
 
 
-## Mise à jour V1.3.4
+## Mise à jour V1.3.5
 La migration du schéma est idempotente : si `password_hash` ou `published_version` existe déjà, elle ne tente pas de le recréer et ne supprime aucune donnée. Conserver les variables Turso et le bootstrap administrateur pendant le déploiement.
 
 
-## Récupération de compte administrateur — V1.3.4
+## Récupération de compte administrateur — V1.3.5
 
 Si l'écran de connexion indique que le compte doit être réinitialisé, renseigner dans Render les trois variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD`. L'adresse doit correspondre exactement à celle utilisée sur l'écran de connexion (la casse est ignorée). Le mot de passe doit comporter au moins 16 caractères.
 
 Au démarrage, si le compte correspondant existe sans hash bcrypt valide, l'application répare ce compte, lui attribue le rôle administrateur et le valide. Cette récupération fonctionne même si un ancien marqueur de bootstrap existe ou qu'un autre compte administrateur est déjà présent. Un compte ciblé qui possède déjà un hash bcrypt valide n'est pas réinitialisé.
 
 Conserver ces variables jusqu'à une première connexion réussie et la vérification de l'onglet Administration. Ensuite, supprimer les trois variables de Render. Ne jamais communiquer le mot de passe et ne jamais supprimer ni recréer la base Turso pour cette opération.
+
+
+## Connexion initiale administrateur (V1.3.5)
+
+Conserver `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD` dans les variables privées Render jusqu’à la première connexion réussie. La réparation de connexion ne s’exécute que si l’adresse et le mot de passe saisis correspondent exactement aux deux variables secrètes configurées. Après connexion, vérifier l’onglet Administration, puis supprimer les trois variables bootstrap.
+
+## Récupération renforcée du compte administrateur — V1.3.5
+
+- Le formulaire de connexion et le bootstrap Render recherchent l’adresse avec la même normalisation (`lower(trim(email))`).
+- Si l’adresse et le mot de passe saisis correspondent exactement aux variables privées `BOOTSTRAP_ADMIN_EMAIL` et `BOOTSTRAP_ADMIN_PASSWORD`, la connexion répare les lignes héritées correspondantes, les valide ensuite par relecture et n’autorise la session qu’après vérification du hash bcrypt, du rôle administrateur et du statut approuvé.
+- Conserver les variables bootstrap jusqu’à la première connexion réussie. Ne jamais transmettre le mot de passe ou les jetons.
+
+
+## V1.3.6 — Onglet Administration permanent
+
+L’onglet « Administration » est désormais toujours visible. Un visiteur non connecté est invité à rejoindre « Mon espace » pour se connecter. Un éducateur connecté sans rôle d’administration ou de modération voit un message indiquant que les outils sont réservés. Les administrateurs voient le tableau de bord complet ; les modérateurs voient la file de modération. Les API restent protégées côté serveur : la visibilité du lien ne confère aucun privilège.
+
+Les variables `BOOTSTRAP_ADMIN_*` servent uniquement à initialiser ou récupérer le premier compte administrateur. Elles ne constituent pas le mode d’accès quotidien : après vérification d’une connexion réussie, elles peuvent être retirées de Render.

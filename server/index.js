@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.4' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.6' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -160,17 +160,89 @@ app.post('/api/auth/register', authLimiter, asyncRoute(async (req, res) => {
   res.status(201).json({ message: 'Demande enregistrée. Un administrateur doit valider votre compte avant votre première connexion.' });
 }));
 
+function isValidBcryptHash(value) {
+  return typeof value === 'string' && value.length === 60 && /^\$2[aby]\$\d{2}\$/.test(value);
+}
+
+async function findLoginUser(email) {
+  // Même comparaison normalisée que le bootstrap Render. L'ordre favorise
+  // un compte ayant déjà un hash utilisable et évite de choisir une ancienne
+  // ligne en double (casse différente) sur les bases héritées.
+  const { rows } = await query(
+    `SELECT * FROM users WHERE lower(trim(email))=$1
+     ORDER BY CASE WHEN password_hash IS NOT NULL AND trim(password_hash)<>'' THEN 0 ELSE 1 END,
+              CASE WHEN role='admin' THEN 0 ELSE 1 END, id ASC LIMIT 1`,
+    [email]
+  );
+  return rows[0] || null;
+}
+
+async function repairConfiguredAdminAtLogin(email, password) {
+  const configuredEmail = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  const configuredPassword = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
+  const displayName = String(process.env.BOOTSTRAP_ADMIN_NAME || 'Nicolas Hayer').trim().slice(0, 120) || 'Nicolas Hayer';
+
+  // La réparation à la connexion n'est permise que si l'utilisateur fournit
+  // exactement le secret long défini par le propriétaire dans Render.
+  if (!configuredEmail || email !== configuredEmail || !configuredPassword || password !== configuredPassword || password.length < 16) {
+    return null;
+  }
+
+  const passwordHash = await bcrypt.hash(configuredPassword, 12);
+  const { rows: matches } = await query(
+    'SELECT id FROM users WHERE lower(trim(email))=$1 ORDER BY id ASC',
+    [email]
+  );
+
+  if (matches.length) {
+    // Les bases héritées peuvent contenir plusieurs lignes pour la même
+    // adresse (ancienne contrainte sensible à la casse). On les répare toutes
+    // sans supprimer de comptes ni leurs documents associés.
+    await query(
+      `UPDATE users SET password_hash=$1, role='admin', status='approved',
+       approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP), approved_by=NULL,
+       display_name=CASE WHEN display_name IS NULL OR trim(display_name)='' THEN $2 ELSE display_name END
+       WHERE lower(trim(email))=$3`,
+      [passwordHash, displayName, email]
+    );
+  } else {
+    await query(
+      `INSERT INTO users(email,password_hash,display_name,role,status,approved_at,approved_by)
+       VALUES($1,$2,$3,'admin','approved',CURRENT_TIMESTAMP,NULL)
+       ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,
+       display_name=excluded.display_name,role='admin',status='approved',
+       approved_at=CURRENT_TIMESTAMP,approved_by=NULL`,
+      [email, passwordHash, displayName]
+    );
+  }
+
+  const user = await findLoginUser(email);
+  if (!isValidBcryptHash(user?.password_hash) || user?.role !== 'admin' || user?.status !== 'approved') {
+    throw new Error('La récupération administrateur a été demandée mais sa vérification après écriture a échoué. Vérifiez la table users dans Turso et les variables BOOTSTRAP_ADMIN_* dans Render.');
+  }
+  console.log(`Authentification administrateur vérifiée depuis les variables Render (${matches.length || 1} ligne(s) concernée(s)).`);
+  return user;
+}
+
 app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
-  const { rows } = await query('SELECT * FROM users WHERE email=$1', [email]);
-  const user = rows[0];
-  const storedPasswordHash = typeof user?.password_hash === 'string' ? user.password_hash : '';
-  if (!user) {
-    return res.status(401).json({ error: 'Identifiants incorrects.' });
+  let user = await findLoginUser(email);
+
+  // Si les identifiants saisis correspondent exactement aux secrets bootstrap
+  // du propriétaire dans Render, ce chemin corrige aussi les anciennes lignes
+  // sans hash. Il couvre le cas où l'initialisation au démarrage a ciblé une
+  // autre ligne portant la même adresse avec une casse différente.
+  const bootstrapEmail = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  const bootstrapPassword = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
+  if (email === bootstrapEmail && password && password === bootstrapPassword && password.length >= 16) {
+    user = await repairConfiguredAdminAtLogin(email, password);
   }
-  if (!storedPasswordHash) {
-    console.warn(`Connexion refusée : aucun hash de mot de passe pour le compte utilisateur id=${user.id}. Une réinitialisation administrateur est nécessaire.`);
+
+  if (!user) return res.status(401).json({ error: 'Identifiants incorrects.' });
+  const storedPasswordHash = typeof user.password_hash === 'string' ? user.password_hash : '';
+  if (!isValidBcryptHash(storedPasswordHash)) {
+    console.warn(`Connexion refusée : hash bcrypt absent ou invalide pour le compte utilisateur id=${user.id}.`);
     return res.status(401).json({ error: 'Ce compte doit être réinitialisé par l’administrateur avant de pouvoir se connecter. Vérifiez les paramètres de création du compte administrateur dans Render.' });
   }
   let passwordMatches = false;
@@ -179,11 +251,10 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
   } catch (error) {
     console.error('Échec de vérification du mot de passe : hash stocké invalide.', error?.message || error);
   }
-  if (!passwordMatches) {
-    return res.status(401).json({ error: 'Identifiants incorrects.' });
-  }
+  if (!passwordMatches) return res.status(401).json({ error: 'Identifiants incorrects.' });
   if (user.status === 'pending') return res.status(403).json({ error: 'Votre demande est enregistrée et attend la validation de l’équipe SÉCU’APN.' });
   if (user.status !== 'approved') return res.status(403).json({ error: 'Ce compte est suspendu ou refusé. Contactez l’administration.' });
+
   req.session.regenerate((error) => {
     if (error) return res.status(500).json({ error: 'Impossible d’ouvrir la session.' });
     req.session.userId = user.id;
@@ -600,11 +671,13 @@ async function bootstrapInitialAdminFromEnvironment() {
   const markerKey = 'initial_admin_bootstrap_v1_completed';
   const { rows: markers } = await query('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
   const { rows: targetRows } = await query(
-    'SELECT id,email,role,password_hash FROM users WHERE lower(email)=$1 LIMIT 1',
+    `SELECT id,email,role,password_hash FROM users WHERE lower(trim(email))=$1
+     ORDER BY CASE WHEN password_hash IS NOT NULL AND trim(password_hash)<>'' THEN 0 ELSE 1 END,
+              CASE WHEN role='admin' THEN 0 ELSE 1 END, id ASC`,
     [email]
   );
   const target = targetRows[0];
-  const hasValidHash = typeof target?.password_hash === 'string' && /^\$2[aby]\$\d{2}\$/.test(target.password_hash);
+  const hasAnyValidHash = targetRows.some((row) => isValidBcryptHash(row.password_hash));
 
   // Réparation du compte désigné explicitement dans Render :
   // L'adresse et le mot de passe sont explicitement définis par le propriétaire
@@ -614,19 +687,30 @@ async function bootstrapInitialAdminFromEnvironment() {
   // si un marqueur de bootstrap antérieur ou un autre compte admin existe.
   // Un compte avec un hash bcrypt valide n'est jamais réinitialisé ici.
   const { rows: existingAdmins } = await query("SELECT id,email,password_hash FROM users WHERE role='admin' LIMIT 1");
-  const shouldRepairTarget = Boolean(target && !hasValidHash);
+  const shouldRepairTarget = Boolean(targetRows.length && !hasAnyValidHash);
   if (shouldRepairTarget) {
     const passwordHash = await bcrypt.hash(password, 12);
     await query(
       `UPDATE users SET password_hash=$1,display_name=$2,role='admin',status='approved',
-       approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),approved_by=NULL WHERE id=$3`,
-      [passwordHash, displayName, target.id]
+       approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),approved_by=NULL
+       WHERE lower(trim(email))=$3`,
+      [passwordHash, displayName, email]
     );
+    const { rows: verifiedRows } = await query(
+      'SELECT id,password_hash,role,status FROM users WHERE lower(trim(email))=$1',
+      [email]
+    );
+    const verified = verifiedRows.length > 0 && verifiedRows.every((row) =>
+      isValidBcryptHash(row.password_hash) && row.role === 'admin' && row.status === 'approved'
+    );
+    if (!verified) {
+      throw new Error(`Récupération administrateur non vérifiée pour ${email} : ${verifiedRows.length} ligne(s) relue(s), hash/role/status incohérent(s).`);
+    }
     await query(
       'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP',
       [markerKey, `repaired:${email}`]
     );
-    console.log(`Récupération administrateur effectuée pour le compte explicitement ciblé dans Render : ${email}.`);
+    console.log(`Récupération administrateur effectuée et vérifiée pour ${email} (${verifiedRows.length} ligne(s) correspondante(s)).`);
     console.log('Après une connexion réussie, supprimez les variables BOOTSTRAP_ADMIN_* de Render.');
     return;
   }
@@ -681,4 +765,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.4 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.6 démarrée sur ${port}; base Turso connectée.`));
