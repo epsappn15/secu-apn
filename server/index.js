@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.8' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.9' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -671,7 +671,7 @@ async function bootstrapInitialAdminFromEnvironment() {
   const markerKey = 'initial_admin_bootstrap_v1_completed';
   const { rows: markers } = await query('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
   const { rows: targetRows } = await query(
-    `SELECT id,email,role,password_hash FROM users WHERE lower(trim(email))=$1
+    `SELECT id,email,role,status,password_hash FROM users WHERE lower(trim(email))=$1
      ORDER BY CASE WHEN password_hash IS NOT NULL AND trim(password_hash)<>'' THEN 0 ELSE 1 END,
               CASE WHEN role='admin' THEN 0 ELSE 1 END, id ASC`,
     [email]
@@ -775,4 +775,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.8 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.9 démarrée sur ${port}; base Turso connectée.`));

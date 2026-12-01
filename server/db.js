@@ -1,5 +1,6 @@
 import { createClient } from '@tursodatabase/serverless/compat';
 import session from 'express-session';
+import { normalizeRows } from './row-normalization.js';
 
 const databaseUrl = process.env.TURSO_DATABASE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
@@ -18,33 +19,11 @@ function adaptSql(sql) {
     .replace(/\s+FOR UPDATE\b/gi, '');
 }
 
-function normalizeRows(rows = []) {
-  // SQLite/Turso peut restituer le nom historique d'une colonne avec sa casse
-  // d'origine (par ex. PASSWORD_HASH). Toute l'API utilise des clés SQL en
-  // minuscules : on normalise donc systématiquement les noms de propriétés.
-  // Les hashes stockés en BLOB UTF-8 sont convertis en chaîne avant bcrypt.
-  return rows.map((row) => {
-    const normalized = {};
-    for (const [key, rawValue] of Object.entries(row || {})) {
-      const normalizedKey = String(key).toLowerCase();
-      let value = rawValue;
-      if (normalizedKey === 'password_hash' && rawValue instanceof Uint8Array) {
-        value = Buffer.from(rawValue).toString('utf8');
-      }
-      if (normalizedKey === 'role' || normalizedKey === 'status') {
-        value = value == null ? value : String(value).trim().toLowerCase();
-      }
-      normalized[normalizedKey] = value;
-    }
-    return normalized;
-  });
-}
-
 async function run(executor, sql, params = []) {
   try {
     const result = await executor.execute({ sql: adaptSql(sql), args: params });
     return {
-      rows: normalizeRows(result.rows),
+      rows: normalizeRows(result.rows, result.columns),
       rowCount: result.rowsAffected,
       rowsAffected: result.rowsAffected,
       lastInsertRowid: result.lastInsertRowid,

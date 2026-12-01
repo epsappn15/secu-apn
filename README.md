@@ -178,3 +178,8 @@ Cette version normalise les noms de colonnes retournés par Turso (y compris les
 
 ## Version 1.3.8 — Correctif Turso / connexion administrateur
 La couche de données normalise maintenant les noms de colonnes issus des schémas SQLite/Turso historiques, y compris les colonnes renvoyées en majuscules. Le bootstrap du compte explicitement défini dans Render contrôle hash, rôle et statut après mise à jour. Si une anomalie résiduelle subsiste, le service reste en ligne et produit un diagnostic non sensible dans les logs. Aucune table ni donnée documentaire n'est supprimée. Voir `GUIDE-MISE-A-JOUR-V1.3.8.md`.
+
+
+## Version 1.3.9
+
+Cette version corrige la lecture des résultats Turso Compat utilisée par l’authentification et l’espace administrateur. Voir `GUIDE-MISE-A-JOUR-V1.3.9.md`.
