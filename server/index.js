@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.2.2' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.0' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -380,6 +380,46 @@ app.get('/api/me/documents', requireAuth, asyncRoute(async (req, res) => {
   res.json({ documents: rows });
 }));
 
+// Tableau de bord administrateur : indicateurs de pilotage et activité récente.
+app.get('/api/admin/overview', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
+  const [users, documents, versions, moderation] = await Promise.all([
+    query(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS approved,
+      SUM(CASE WHEN status='suspended' THEN 1 ELSE 0 END) AS suspended,
+      SUM(CASE WHEN role='moderator' THEN 1 ELSE 0 END) AS moderators
+      FROM users`),
+    query(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN status='published' AND published_version>0 THEN 1 ELSE 0 END) AS published,
+      SUM(CASE WHEN status IN ('pending_review','changes_requested') THEN 1 ELSE 0 END) AS awaiting_review
+      FROM documents`),
+    query(`SELECT COUNT(*) AS total FROM document_versions`),
+    query(`SELECT COUNT(*) AS pending FROM document_versions WHERE status='pending_review'`)
+  ]);
+  res.json({
+    stats: {
+      totalUsers: Number(users.rows[0]?.total || 0),
+      pendingUsers: Number(users.rows[0]?.pending || 0),
+      approvedUsers: Number(users.rows[0]?.approved || 0),
+      suspendedUsers: Number(users.rows[0]?.suspended || 0),
+      moderators: Number(users.rows[0]?.moderators || 0),
+      totalDocuments: Number(documents.rows[0]?.total || 0),
+      publishedDocuments: Number(documents.rows[0]?.published || 0),
+      awaitingReview: Number(moderation.rows[0]?.pending || 0),
+      totalVersions: Number(versions.rows[0]?.total || 0)
+    }
+  });
+}));
+app.get('/api/admin/audit', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT a.id,a.action,a.entity_type,a.entity_id,a.detail,a.created_at,
+      u.display_name AS actor_name,u.email AS actor_email
+     FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id
+     ORDER BY a.created_at DESC,a.id DESC LIMIT 60`
+  );
+  res.json({ events: rows });
+}));
+
 // 1. Administration des comptes.
 app.get('/api/admin/users', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const status = ['pending', 'approved', 'rejected', 'suspended'].includes(String(req.query.status)) ? String(req.query.status) : null;
@@ -524,4 +564,4 @@ app.use((error, _req, res, _next) => {
 
 const port = process.env.PORT || 10000;
 await runMigrations();
-app.listen(port, () => console.log(`SÉCU’APN API v1.2.2 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.0 démarrée sur ${port}; base Turso connectée.`));

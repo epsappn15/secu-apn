@@ -3,7 +3,8 @@ import QRCode from 'qrcode';
 import {
   Bell, BookOpen, Check, CheckCircle2, Download, FileClock, FilePlus2,
   FileText, History, LogOut, Menu, QrCode, Search, ShieldCheck,
-  UploadCloud, UserCheck, Users, WifiOff, X, Bookmark, BookmarkCheck, RefreshCw
+  UploadCloud, UserCheck, Users, WifiOff, X, Bookmark, BookmarkCheck, RefreshCw,
+  Activity, FileCheck2, Gauge, ClipboardList, UserRoundCheck
 } from 'lucide-react';
 
 type User = { id: number; email: string; displayName: string; organization?: string; role: string; status?: string };
@@ -20,6 +21,9 @@ type PendingDoc = {
 };
 type Notification = { id: number; title: string; body: string; document_id?: string; read_at?: string; created_at: string };
 type Version = { id: number; version_number: number; original_filename: string; file_size: number; change_note?: string; status: string; created_at: string; reviewed_at?: string };
+type AdminStats = { totalUsers: number; pendingUsers: number; approvedUsers: number; suspendedUsers: number; moderators: number; totalDocuments: number; publishedDocuments: number; awaitingReview: number; totalVersions: number };
+type AuditEvent = { id: number; action: string; entity_type: string; entity_id?: string; detail?: string; created_at: string; actor_name?: string; actor_email?: string };
+const auditLabels: Record<string, string> = { admin_bootstrap: 'Initialisation administrateur', user_approved: 'Compte validé', user_rejected: 'Compte refusé', user_suspended: 'Compte suspendu', user_pending: 'Compte remis en attente', user_role_changed: 'Rôle modifié', document_version_reviewed: 'Version documentaire examinée' };
 
 const activities = ['Toutes', 'Randonnée', 'VTT', 'Escalade', 'Canoë-kayak', 'Course d’orientation', 'Voile', 'Stand Up Paddle', 'Autres activités de pleine nature'];
 const resourceTypes = ['Fiche pratique', 'Fiche réflexe', 'Protocole', 'Fiche technique', 'Support pédagogique', 'Réglementation', 'Retour d’expérience'];
@@ -67,7 +71,9 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [pending, setPending] = useState<PendingDoc[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-  const [adminSection, setAdminSection] = useState<'Comptes' | 'Documents'>('Comptes');
+  const [adminSection, setAdminSection] = useState<'Vue d’ensemble' | 'Comptes' | 'Documents' | 'Journal'>('Vue d’ensemble');
+  const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [userFilter, setUserFilter] = useState('pending');
   const [versionFiles, setVersionFiles] = useState<Record<string, File | undefined>>({});
   const [versionNotes, setVersionNotes] = useState<Record<string, string>>({});
@@ -115,6 +121,14 @@ export default function App() {
     try { const data = await api(`/api/admin/users?status=${encodeURIComponent(userFilter)}`); setAdminUsers(data.users || []); }
     catch (error) { setMessage((error as Error).message); }
   }
+  async function loadAdminOverview() {
+    try { const data = await api('/api/admin/overview'); setAdminStats(data.stats || null); }
+    catch (error) { setMessage((error as Error).message); }
+  }
+  async function loadAuditEvents() {
+    try { const data = await api('/api/admin/audit'); setAuditEvents(data.events || []); }
+    catch (error) { setMessage((error as Error).message); }
+  }
 
   useEffect(() => { loadMe(); loadDocs(); }, []);
   useEffect(() => { loadDocs(); }, [activity, query]);
@@ -144,8 +158,16 @@ export default function App() {
       navigator.serviceWorker?.removeEventListener('message', messageHandler);
     };
   }, []);
-  useEffect(() => { if (tab === 'Administration') { loadPending(); if (user?.role === 'admin') loadAdminUsers(); } }, [tab, userFilter, user]);
-  useEffect(() => { if (user?.role === 'moderator') setAdminSection('Documents'); }, [user]);
+  useEffect(() => {
+    if (tab === 'Administration') {
+      loadPending();
+      if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); }
+    }
+  }, [tab, userFilter, user]);
+  useEffect(() => {
+    if (user?.role === 'moderator') setAdminSection('Documents');
+    else if (user?.role === 'admin') setAdminSection('Vue d’ensemble');
+  }, [user]);
 
   async function submitAuth(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage('');
@@ -236,6 +258,7 @@ export default function App() {
     try {
       await api(`/api/admin/versions/${item.version_id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, note }) });
       setMessage(decision === 'published' ? 'Version publiée. Les abonnés ont été alertés.' : 'Décision de modération enregistrée.');
+      if (user?.role === 'admin') { loadAdminOverview(); loadAuditEvents(); }
       setReviewNotes((old) => ({ ...old, [item.version_id]: '' }));
       await loadPending(); await loadDocs();
     } catch (error) { setMessage((error as Error).message); }
@@ -243,13 +266,13 @@ export default function App() {
   async function updateUserStatus(target: AdminUser, status: string) {
     try {
       await api(`/api/admin/users/${target.id}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
-      setMessage(`Compte ${target.email} : ${statusLabel(status).toLowerCase()}.`); await loadAdminUsers();
+      setMessage(`Compte ${target.email} : ${statusLabel(status).toLowerCase()}.`); await loadAdminUsers(); await loadAdminOverview(); await loadAuditEvents();
     } catch (error) { setMessage((error as Error).message); }
   }
   async function updateUserRole(target: AdminUser, role: string) {
     try {
       await api(`/api/admin/users/${target.id}/role`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) });
-      setMessage(`Rôle de ${target.email} mis à jour.`); await loadAdminUsers();
+      setMessage(`Rôle de ${target.email} mis à jour.`); await loadAdminUsers(); await loadAdminOverview(); await loadAuditEvents();
     } catch (error) { setMessage((error as Error).message); }
   }
 
@@ -347,9 +370,32 @@ export default function App() {
       {tab === 'Administration' && <section className="section">
         <p className="eyebrow">GESTION DE LA PLATEFORME</p><h2>Administration SÉCU’APN</h2>
         <div className="admin-tabs">
-          {user?.role === 'admin' && <button className={adminSection === 'Comptes' ? 'selected' : ''} onClick={() => setAdminSection('Comptes')}><Users size={16}/> Comptes utilisateurs</button>}
-          <button className={adminSection === 'Documents' ? 'selected' : ''} onClick={() => { setAdminSection('Documents'); loadPending(); }}><ShieldCheck size={16}/> Documents à modérer <span className="tab-count">{pending.length}</span></button>
+          {user?.role === 'admin' && <button className={adminSection === 'Vue d’ensemble' ? 'selected' : ''} onClick={() => { setAdminSection('Vue d’ensemble'); loadAdminOverview(); }}><Gauge size={16}/> Vue d’ensemble</button>}
+          {user?.role === 'admin' && <button className={adminSection === 'Comptes' ? 'selected' : ''} onClick={() => { setAdminSection('Comptes'); loadAdminUsers(); }}><Users size={16}/> Comptes utilisateurs</button>}
+          <button className={adminSection === 'Documents' ? 'selected' : ''} onClick={() => { setAdminSection('Documents'); loadPending(); }}><ShieldCheck size={16}/> Modération <span className="tab-count">{pending.length}</span></button>
+          {user?.role === 'admin' && <button className={adminSection === 'Journal' ? 'selected' : ''} onClick={() => { setAdminSection('Journal'); loadAuditEvents(); }}><ClipboardList size={16}/> Journal d’activité</button>}
         </div>
+        {adminSection === 'Vue d’ensemble' && user?.role === 'admin' && <>
+          <div className="admin-dashboard-head"><div><h3>Tableau de bord</h3><p className="muted">Vue générale de l’activité et des actions à traiter.</p></div><button className="outline small" onClick={() => { loadAdminOverview(); loadPending(); loadAdminUsers(); loadAuditEvents(); }}><RefreshCw size={14}/> Actualiser</button></div>
+          {adminStats ? <div className="admin-stats-grid">
+            <button className="admin-stat-card alert" onClick={() => { setUserFilter('pending'); setAdminSection('Comptes'); }}><span><UserRoundCheck size={19}/> Inscriptions à valider</span><strong>{adminStats.pendingUsers}</strong><small>Demandes en attente</small></button>
+            <button className="admin-stat-card alert" onClick={() => { setAdminSection('Documents'); loadPending(); }}><span><FileCheck2 size={19}/> Documents à examiner</span><strong>{adminStats.awaitingReview}</strong><small>Versions en attente</small></button>
+            <div className="admin-stat-card"><span><Users size={19}/> Comptes utilisateurs</span><strong>{adminStats.totalUsers}</strong><small>{adminStats.approvedUsers} validés · {adminStats.suspendedUsers} suspendus</small></div>
+            <div className="admin-stat-card"><span><ShieldCheck size={19}/> Modérateurs</span><strong>{adminStats.moderators}</strong><small>Équipe de modération</small></div>
+            <div className="admin-stat-card"><span><BookOpen size={19}/> Fiches publiées</span><strong>{adminStats.publishedDocuments}</strong><small>{adminStats.totalDocuments} fiches au total</small></div>
+            <div className="admin-stat-card"><span><History size={19}/> Versions documentaires</span><strong>{adminStats.totalVersions}</strong><small>Historique conservé</small></div>
+          </div> : <div className="empty compact-empty"><Activity/><p>Chargement des indicateurs…</p></div>}
+          <div className="admin-quick-grid">
+            <button className="admin-quick-card" onClick={() => { setUserFilter('pending'); setAdminSection('Comptes'); loadAdminUsers(); }}><UserCheck/><span><b>Valider les éducateurs</b><small>Examiner les demandes d’inscription</small></span><strong>{adminStats?.pendingUsers ?? '—'}</strong></button>
+            <button className="admin-quick-card" onClick={() => { setAdminSection('Documents'); loadPending(); }}><ShieldCheck/><span><b>Traiter la modération</b><small>Publier, refuser ou demander une correction</small></span><strong>{adminStats?.awaitingReview ?? '—'}</strong></button>
+          </div>
+          <div className="admin-recent"><div className="admin-dashboard-head"><div><h3>Activité récente</h3><p className="muted">Dernières actions réalisées dans l’administration.</p></div><button className="inline-link" onClick={() => { setAdminSection('Journal'); loadAuditEvents(); }}>Voir le journal complet</button></div>
+            {auditEvents.length ? auditEvents.slice(0,6).map((event) => <div className="admin-audit-row" key={event.id}><span className="audit-dot"/><div><b>{auditLabels[event.action] || event.action}</b><small>{event.actor_name || 'Système'} · {event.entity_type}{event.entity_id ? ` #${event.entity_id}` : ''}</small></div><time>{formatDate(event.created_at)}</time></div>) : <p className="muted">Aucune action enregistrée pour le moment.</p>}
+          </div>
+        </>}
+        {adminSection === 'Journal' && user?.role === 'admin' && <div className="admin-recent"><div className="admin-dashboard-head"><div><h3>Journal d’activité</h3><p className="muted">Historique des actions administratives et de modération.</p></div><button className="outline small" onClick={loadAuditEvents}><RefreshCw size={14}/> Actualiser</button></div>
+          {auditEvents.length ? auditEvents.map((event) => <div className="admin-audit-row" key={event.id}><span className="audit-dot"/><div><b>{auditLabels[event.action] || event.action}</b><small>{event.actor_name || 'Système'} ({event.actor_email || '—'}) · {event.entity_type}{event.entity_id ? ` #${event.entity_id}` : ''}</small></div><time>{formatDate(event.created_at)}</time></div>) : <div className="empty"><ClipboardList/><h3>Aucune activité enregistrée</h3></div>}
+        </div>}
         {adminSection === 'Comptes' && user?.role === 'admin' && <>
           <div className="section-heading admin-heading"><div><h3>Comptes éducateurs</h3><p className="muted">Valide les inscriptions et attribue le rôle de modérateur.</p></div>
             <select className="filter-select" value={userFilter} onChange={(event) => setUserFilter(event.target.value)}><option value="pending">En attente</option><option value="approved">Validés</option><option value="rejected">Refusés</option><option value="suspended">Suspendus</option><option value="all">Tous les statuts</option></select>

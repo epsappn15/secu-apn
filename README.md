@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.2.2
+# SÉCU’APN — version 1.3.0
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,7 +9,7 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Fonctions livrées en version 1.2.2
+## Fonctions livrées en version 1.3.0
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
@@ -58,15 +58,33 @@ Render utilise `render.yaml`. Pour le service web :
 
 Les migrations de schéma compatibles avec les bases existantes s’exécutent au démarrage. La migration tente d’ajouter `published_version` et ignore uniquement l’erreur SQLite précise « duplicate column name » si cette colonne existe déjà ; elle reprend ensuite la version actuelle des fiches déjà publiées. Cette opération est répétable et conserve les données existantes.
 
-## Premier administrateur
+## Premier administrateur et accès à l’espace administrateur
 
-Dans le Shell du service Render, exécuter une seule fois :
+L’onglet **Administration** est réservé aux comptes dont le rôle est `admin` ou `moderator`. Il apparaît dans la navigation après connexion. Pour initialiser le premier administrateur (ou promouvoir un compte existant à partir de son adresse e-mail) :
+
+1. Ouvrir le service `secu-apn` dans le tableau de bord Render.
+2. Ouvrir le **Shell** du service (pas l’onglet Logs).
+3. Exécuter une seule fois la commande suivante en remplaçant l’adresse et le nom :
 
 ```bash
-npm run admin:create -- admin@votre-domaine.fr "UnMotDePasseLongEtUnique" "Administrateur SÉCU’APN"
+npm run admin:create -- admin@exemple.fr "Nicolas Hayer"
 ```
 
-Le mot de passe doit comporter au moins 14 caractères. Conserver les identifiants dans un gestionnaire de mots de passe.
+Le script crée ou met à jour ce compte avec le rôle `admin`, génère un mot de passe aléatoire robuste et l’affiche une seule fois dans le Shell. **Le copier immédiatement dans un gestionnaire de mots de passe.** La commande modifie le mot de passe du compte si l’adresse existe déjà. Ne pas relancer la commande après l’initialisation, sauf pour réinitialiser volontairement ce compte administrateur.
+
+Si un mot de passe choisi est nécessaire, définir `ADMIN_PASSWORD` dans l’environnement du Shell avec une valeur d’au moins 14 caractères avant d’exécuter la commande. Ne jamais placer le mot de passe dans le dépôt GitHub.
+
+4. Ouvrir l’application, choisir **Mon espace**, puis se connecter avec l’adresse et le mot de passe affiché.
+5. L’onglet **Administration** devient visible dans la barre de navigation.
+
+### Fonctions de l’espace administrateur
+
+- **Vue d’ensemble** : nombre de comptes, demandes en attente, modérateurs, fiches publiées, versions et éléments à examiner.
+- **Comptes utilisateurs** : validation, refus, suspension et attribution du rôle modérateur. Les comptes administrateurs sont protégés contre la modification depuis cette liste.
+- **Modération** : consultation des PDF en attente, publication, demande de correction ou refus avec commentaire. Accessible aussi au rôle modérateur.
+- **Journal d’activité** : historique des actions administratives et de modération. Réservé à l’administrateur.
+
+Le rôle `moderator` ne donne pas accès à la gestion des comptes, au tableau de bord global ni au journal administratif.
 
 ## Parcours d’exploitation
 
@@ -106,3 +124,12 @@ Le stockage hors connexion dépend des capacités du navigateur et des réglages
 - Icônes PWA recolorées dans la palette institutionnelle ; logo officiel conservé comme fichier autonome.
 
 Le logo est utilisé tel que fourni, en conservant ses proportions et son espace de respiration. Pour les règles d'utilisation de l'identité, se reporter au guide officiel de l'Université de Poitiers.
+
+
+## Version 1.3.0 — Espace administrateur
+
+- Ajout d’un tableau de bord d’administration avec indicateurs de comptes, modération, fiches publiées et versions.
+- Ajout d’un journal d’activité réservé aux administrateurs.
+- Navigation administrateur séparant Vue d’ensemble, Comptes utilisateurs, Modération et Journal d’activité.
+- Script de création du premier administrateur simplifié : le mot de passe est généré aléatoirement et affiché une seule fois. Le script peut également promouvoir un compte existant par adresse e-mail.
+- Les modérateurs disposent uniquement de la file de modération ; ils ne peuvent pas accéder à la gestion des comptes ou au journal.

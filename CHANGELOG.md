@@ -27,3 +27,10 @@
 - Correction du démarrage sur les bases Turso où `published_version` existe déjà.
 - Migration idempotente : seule l’erreur SQLite de colonne déjà existante est ignorée ; les autres erreurs restent bloquantes.
 - Conservation du schéma, des comptes, des documents, des versions et des paramètres de déploiement existants.
+
+
+## 1.3.0 — Espace administrateur
+- Tableau de bord synthétique des opérations : inscriptions en attente, documents à examiner, comptes, modérateurs, fiches et versions.
+- Journal d’activité consultable par l’administrateur.
+- Parcours de navigation différencié entre administrateur et modérateur.
+- Initialisation du premier administrateur simplifiée par le script Render Shell ; génération d’un mot de passe robuste affiché une fois.
