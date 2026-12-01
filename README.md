@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.3.3
+# SÉCU’APN — version 1.3.4
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,11 +9,11 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Correctif V1.3.3
+## Correctif V1.3.4
 - La migration des colonnes `users.password_hash` et `documents.published_version` est tolérante aux colonnes déjà présentes, ce qui évite l’arrêt du serveur sur les bases Turso déjà migrées.
 - Aucun compte, document ou fichier existant n’est supprimé.
 
-## Fonctions livrées en version 1.3.3
+## Fonctions livrées en version 1.3.4
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
@@ -71,7 +71,7 @@ Les services web Render gratuits ne disposent pas de Shell. Le premier administr
    - `BOOTSTRAP_ADMIN_EMAIL` : l’adresse e-mail qui servira à se connecter ;
    - `BOOTSTRAP_ADMIN_NAME` : le nom affiché (par exemple `Nicolas Hayer`) ;
    - `BOOTSTRAP_ADMIN_PASSWORD` : un mot de passe unique d’au moins 16 caractères. Choisir une longue phrase secrète ou un mot de passe aléatoire généré par un gestionnaire de mots de passe.
-3. Choisir **Save, rebuild, and deploy**. Au démarrage, l’application crée ou promeut le compte indiqué au rôle `admin`, enregistre un marqueur permanent dans Turso et ne recommence pas cette opération aux déploiements suivants. Si un compte administrateur existe déjà, l’initialisation est ignorée.
+3. Choisir **Save, rebuild, and deploy**. Au démarrage, l’application crée le compte s’il n’existe pas et qu’aucun administrateur n’est déjà installé. Si le compte indiqué existe mais n’a pas de hash bcrypt valide, il est réparé et promu administrateur, même si un ancien marqueur de bootstrap ou un autre compte administrateur existe. Un compte qui possède déjà un hash bcrypt valide n’est pas réinitialisé.
 4. Une fois le déploiement terminé, ouvrir https://secu-apn.onrender.com, choisir **Mon espace** et se connecter avec l’adresse et le mot de passe choisis.
 5. Après la première connexion réussie, revenir dans **Environment** et supprimer les trois variables `BOOTSTRAP_ADMIN_*`, puis enregistrer. Le marqueur dans Turso empêche une nouvelle initialisation.
 
@@ -142,10 +142,15 @@ Le logo est utilisé tel que fourni, en conservant ses proportions et son espace
 - Compatible avec les services Render Free qui ne proposent pas d’accès Shell.
 
 
-## Version 1.3.3 — Réparation du mot de passe administrateur
+## Version 1.3.4 — Réparation du mot de passe administrateur
 
 - Migration additive qui ajoute `users.password_hash` si une base Turso préexistante ne contient pas cette colonne.
 - Reprise d'un hash bcrypt existant depuis quelques noms de colonne historiques connus ; aucun mot de passe en clair n'est copié.
 - Le bootstrap Render répare le hash manquant du compte explicitement désigné si celui-ci est administrateur (ou si aucun autre administrateur n'existe).
 - La connexion ne provoque plus d'erreur HTTP 500 lorsqu'un hash est absent : elle répond avec un message explicite.
 - Aucun compte, document ou fichier PDF n'est supprimé. Les déploiements ultérieurs ne réinitialisent pas un hash déjà valide.
+
+
+## Récupération administrateur V1.3.4
+
+Pour réparer le compte qui affiche « Ce compte doit être réinitialisé », renseigner dans Render les variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD`. `BOOTSTRAP_ADMIN_EMAIL` doit être exactement l'adresse utilisée pour se connecter (la casse est ignorée), et le mot de passe doit comporter au moins 16 caractères. Au démarrage, si le compte existe avec un hash absent ou invalide, il est réparé et promu administrateur. Cette récupération fonctionne même si un marqueur de bootstrap existe déjà. Conserver les variables jusqu'à une connexion réussie et la vérification de l'onglet Administration, puis les supprimer. Ne jamais communiquer le mot de passe.

@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## V1.3.3 — Migration Turso idempotente
+## V1.3.4 — Migration Turso idempotente
 - Corrige le démarrage lorsque `users.password_hash` existe déjà dans Turso.
 - Vérifie les colonnes via `PRAGMA table_info` et traite uniquement l'erreur précise de colonne dupliquée comme un état déjà migré.
 - Applique la même protection à `documents.published_version`.
@@ -62,3 +62,9 @@
 - Réparation sécurisée du hash du compte admin explicitement configuré dans Render lorsque le champ manque.
 - Garde-fou de connexion : un hash absent ne provoque plus un HTTP 500.
 - Incrément du cache PWA afin d'éviter de servir l'ancienne interface.
+
+
+## V1.3.4 — Récupération explicite du compte administrateur
+- Le bootstrap répare le compte exact défini dans les variables privées Render lorsqu'il existe sans hash bcrypt valide.
+- La récupération ne dépend plus de l'absence d'un marqueur de bootstrap ou d'un autre compte administrateur.
+- Un compte disposant déjà d'un hash bcrypt valide n'est jamais modifié par cette procédure.

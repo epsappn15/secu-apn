@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.3' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.4' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -607,11 +607,14 @@ async function bootstrapInitialAdminFromEnvironment() {
   const hasValidHash = typeof target?.password_hash === 'string' && /^\$2[aby]\$\d{2}\$/.test(target.password_hash);
 
   // Réparation du compte désigné explicitement dans Render :
-  // - un compte déjà administrateur sans hash est réinitialisé ;
-  // - si aucun administrateur n'existe, le compte désigné peut être promu admin.
-  // Un compte avec un hash valide n'est jamais réinitialisé automatiquement.
+  // L'adresse et le mot de passe sont explicitement définis par le propriétaire
+  // du service dans les variables privées Render : si le compte ciblé existe
+  // mais ne possède pas de hash bcrypt valide, il est réparé et promu admin.
+  // Cela permet la récupération après une création initiale incomplète, même
+  // si un marqueur de bootstrap antérieur ou un autre compte admin existe.
+  // Un compte avec un hash bcrypt valide n'est jamais réinitialisé ici.
   const { rows: existingAdmins } = await query("SELECT id,email,password_hash FROM users WHERE role='admin' LIMIT 1");
-  const shouldRepairTarget = target && !hasValidHash && (target.role === 'admin' || (!markers.length && existingAdmins.length === 0));
+  const shouldRepairTarget = Boolean(target && !hasValidHash);
   if (shouldRepairTarget) {
     const passwordHash = await bcrypt.hash(password, 12);
     await query(
@@ -623,7 +626,7 @@ async function bootstrapInitialAdminFromEnvironment() {
       'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP',
       [markerKey, `repaired:${email}`]
     );
-    console.log(`Compte administrateur réparé pour l’adresse configurée dans Render : ${email}.`);
+    console.log(`Récupération administrateur effectuée pour le compte explicitement ciblé dans Render : ${email}.`);
     console.log('Après une connexion réussie, supprimez les variables BOOTSTRAP_ADMIN_* de Render.');
     return;
   }
@@ -678,4 +681,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.3 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.4 démarrée sur ${port}; base Turso connectée.`));
