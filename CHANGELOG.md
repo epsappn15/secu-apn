@@ -84,3 +84,13 @@
 - Réparation sécurisée des lignes héritées en double pour la même adresse, sans suppression de données.
 - Vérification après écriture et récupération au moment de la connexion uniquement avec les identifiants secrets définis dans Render.
 - Incrément des caches PWA.
+
+
+## V1.3.7 — Administration réellement toujours visible
+
+- Le lien Administration est désormais un bouton distinct de la navigation repliable.
+- Il reste visible sur ordinateur et sur mobile, même lorsque le menu hamburger est fermé.
+- Le menu principal conserve Bibliothèque, Déposer, Mon espace et Alertes.
+- Les contenus administratifs restent soumis aux rôles et protections serveur déjà en place.
+- Version du cache PWA incrémentée afin de forcer le renouvellement des ressources sur les appareils installés.
+- Aucun changement de schéma Turso ni suppression de données.

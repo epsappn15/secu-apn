@@ -84,7 +84,7 @@ export default function App() {
   const [online, setOnline] = useState(navigator.onLine);
 
   // Onglet Administration toujours visible ; les contenus et API restent protégés par rôle.
-  const nav = ['Bibliothèque', 'Déposer', 'Mon espace', 'Alertes', 'Administration'];
+  const nav = ['Bibliothèque', 'Déposer', 'Mon espace', 'Alertes'];
   const unreadCount = notifications.filter((item) => !item.read_at).length;
 
   async function loadDocs() {
@@ -126,6 +126,11 @@ export default function App() {
   async function loadAuditEvents() {
     try { const data = await api('/api/admin/audit'); setAuditEvents(data.events || []); }
     catch (error) { setMessage((error as Error).message); }
+  }
+
+  function openAdministration() {
+    setTab('Administration');
+    setMobileMenu(false);
   }
 
   useEffect(() => { loadMe(); loadDocs(); }, []);
@@ -282,9 +287,16 @@ export default function App() {
         <span className="brand-copy"><b>SÉCU’APN</b><small>SÉCURITÉ · PARTAGE · PÉDAGOGIE</small></span>
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
-      <nav className={mobileMenu ? 'open' : ''}>
-        {nav.map((item) => <button key={item} className={`${tab === item ? 'active' : ''} ${item === 'Administration' ? 'admin-nav-link' : ''}`} aria-label={item === 'Administration' ? 'Espace administration, accès réservé aux comptes autorisés' : item} onClick={() => { setTab(item); setMobileMenu(false); if (item === 'Administration') { if (user?.role === 'admin' || user?.role === 'moderator') loadPending(); if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); } } if (item === 'Mon espace' || item === 'Alertes') loadPersonal(); }}>
-          {item === 'Administration' ? <><ShieldCheck size={14}/>{item}</> : item === 'Alertes' ? <>{item}{unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}</> : item}
+      <button
+        type="button"
+        className={`admin-entry ${tab === 'Administration' ? 'active' : ''}`}
+        aria-label="Ouvrir l’espace Administration — accès réservé aux comptes autorisés"
+        aria-current={tab === 'Administration' ? 'page' : undefined}
+        onClick={openAdministration}
+      ><ShieldCheck size={16}/><span>Administration</span></button>
+      <nav className={mobileMenu ? 'open' : ''} aria-label="Navigation principale">
+        {nav.map((item) => <button key={item} className={tab === item ? 'active' : ''} aria-label={item} onClick={() => { setTab(item); setMobileMenu(false); if (item === 'Mon espace' || item === 'Alertes') loadPersonal(); }}>
+          {item === 'Alertes' ? <>{item}{unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}</> : item}
         </button>)}
       </nav>
       <div className="session">{user ? <><span>{user.displayName}</span><button className="outline small" onClick={logout}><LogOut size={15}/> Sortir</button></> : <span className="muted">Espace éducateurs</span>}</div>

@@ -136,3 +136,18 @@ button.admin-stat-card{cursor:pointer;font:inherit}
 .admin-access-notice{display:flex;align-items:flex-start;gap:12px;margin:16px 0 20px;max-width:none;line-height:1.55}
 .admin-access-notice p{margin:5px 0 0}
 @media(max-width:760px){.topbar nav{flex-wrap:nowrap}.topbar nav button.admin-nav-link{justify-content:flex-start}.admin-access-card{padding:21px}}
+
+
+/* v1.3.7 — entrée Administration toujours visible, y compris dans le menu mobile replié */
+.admin-entry{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:10px 13px;border:1px solid var(--up-red);border-radius:9px;background:var(--up-red-soft);color:var(--up-red);font:800 13px 'DM Sans';white-space:nowrap;cursor:pointer}
+.admin-entry:hover,.admin-entry.active{background:var(--up-red);border-color:var(--up-red);color:#fff}
+.admin-entry:focus-visible{outline:3px solid #D9A6B0;outline-offset:2px}
+@media(max-width:760px){
+  .topbar{flex-wrap:wrap;gap:10px}
+  .brand{order:1}
+  .menu-button{order:2;margin-left:auto}
+  .admin-entry{order:3;width:100%;justify-content:flex-start}
+  .topbar nav{order:4;display:none;width:100%;flex-direction:column;flex-wrap:nowrap}
+  .topbar nav.open{display:flex}
+  .session{display:none}
+}

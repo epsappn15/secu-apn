@@ -167,3 +167,8 @@ Pour réparer le compte qui affiche « Ce compte doit être réinitialisé », r
 - La récupération à la connexion n’est déclenchée que si l’adresse et le mot de passe fournis correspondent exactement aux variables privées BOOTSTRAP_ADMIN_* configurées par le propriétaire dans Render.
 - Après écriture, le serveur relit et vérifie le hash bcrypt, le rôle admin et le statut approuvé avant d’autoriser la connexion.
 - Aucun secret n’est écrit dans les journaux.
+
+
+## V1.3.7 — Accès Administration visible en permanence
+
+Le bouton « Administration » est maintenant indépendant du menu hamburger : il reste visible en permanence sur ordinateur et mobile. Son affichage ne confère aucun privilège ; les actions administratives restent soumises à une session authentifiée et aux rôles `admin` / `moderator` côté interface et côté API. La version du cache PWA est renouvelée pour éviter de conserver l'ancienne navigation après mise à jour.

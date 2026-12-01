@@ -1,7 +1,7 @@
-const SHELL_CACHE = 'secu-apn-shell-v1.3.5';
-const DATA_CACHE = 'secu-apn-public-data-v1.3.5';
-const PDF_CACHE = 'secu-apn-pdfs-v1.3.5';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/secu-apn.svg', '/icons/secu-apn-192.png', '/icons/secu-apn-512.png', '/logos/universite-poitiers.png'];
+const SHELL_CACHE = 'secu-apn-shell-v1.3.7';
+const DATA_CACHE = 'secu-apn-public-data-v1.3.7';
+const PDF_CACHE = 'secu-apn-pdfs-v1.3.7';
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/secu-apn.svg', '/icons/secu-apn-192.png', '/icons/secu-apn-512.png', '/logos/universite-poitiers.png'];
 const MAX_OFFLINE_PDFS = 30;
 
 self.addEventListener('install', (event) => {
