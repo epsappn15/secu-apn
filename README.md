@@ -119,16 +119,13 @@ Le stockage hors connexion dépend des capacités du navigateur et des réglages
 `GET /api/health` vérifie la connexion à Turso.
 
 
-## Identité visuelle — Université de Poitiers (v1.2.1)
+## Identité visuelle SÉCU’APN (v1.4.0)
 
-- Logo institutionnel fourni intégré sans recoloration ni déformation (`public/logos/universite-poitiers.png`).
-- Couleurs de référence du guide d'identité : rouge `#A2122A` (RVB 162, 18, 42) et taupe `#9B8977` (RVB 155, 137, 119).
-- Interface, navigation, boutons, bandeau d'accueil, notifications et pied de page harmonisés avec cette palette.
-- Signature de bas de page : **Nicolas Hayer - 2026**.
-- Icônes PWA recolorées dans la palette institutionnelle ; logo officiel conservé comme fichier autonome.
-
-Le logo est utilisé tel que fourni, en conservant ses proportions et son espace de respiration. Pour les règles d'utilisation de l'identité, se reporter au guide officiel de l'Université de Poitiers.
-
+- Le bandeau utilise le logo autonome SÉCU’APN (`public/logos/secu-apn-logo.png`), sans le logotype de l’Université de Poitiers.
+- Les icônes de navigateur et PWA (`public/icons/`) sont dérivées du pictogramme SÉCU’APN.
+- La palette rouge et taupe précédemment retenue est conservée dans l’interface.
+- Le service worker utilise le cache `v1.4.0` pour forcer le renouvellement des ressources graphiques.
+- La signature de pied de page reste **Nicolas Hayer - 2026**.
 
 ## Version 1.3.0 — Espace administrateur
 

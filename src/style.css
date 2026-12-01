@@ -34,11 +34,8 @@
 }
 body{background:var(--up-canvas);color:var(--up-ink)}
 .topbar{background:#fff;border-bottom:1px solid var(--up-line);min-height:94px;gap:26px}
-.brand{gap:15px;color:var(--up-red);min-width:max-content}
-.institution-logo{display:block;width:108px;height:auto;max-height:76px;object-fit:contain;flex:0 0 auto}
-.brand-copy{display:grid;gap:3px}
-.brand b{font:800 21px Manrope,Arial,sans-serif;color:var(--up-red);letter-spacing:.2px}
-.brand small{color:var(--up-taupe-deep);font-size:9px;letter-spacing:1.05px}
+.brand{gap:0;color:var(--up-red);min-width:0;flex:0 0 auto}
+.application-logo{display:block;width:158px;height:auto;max-height:106px;object-fit:contain;flex:0 0 auto}
 .topbar nav button,.filters button{color:var(--up-muted)}
 .topbar nav button.active,.topbar nav button:hover{background:var(--up-red-soft);color:var(--up-red)}
 .session{color:var(--up-muted)}
@@ -97,10 +94,8 @@ body{background:var(--up-canvas);color:var(--up-ink)}
 .modal-card{border:1px solid var(--up-line)}
 @media(max-width:760px){
   .topbar{min-height:0;gap:10px;padding-top:10px;padding-bottom:10px}
-  .brand{gap:10px;min-width:0}
-  .institution-logo{width:82px;max-height:59px}
-  .brand b{font-size:18px}
-  .brand small{font-size:8px;letter-spacing:.65px}
+  .brand{gap:0;min-width:0}
+  .application-logo{width:122px;max-height:82px}
   .site-footer{align-items:flex-start;flex-direction:column;gap:8px}
   .site-footer small{margin-left:0}
   .site-credit{margin-left:0}

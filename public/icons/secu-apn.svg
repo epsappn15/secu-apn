@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#A2122A"/>
-  <path d="M72 366 192 192l72 98 57-75 119 151H72Z" fill="#D7CBC0"/>
-  <path d="m170 366 95-128 100 128H170Z" fill="#F5F1ED"/>
-  <path d="m222 186 41-60 44 60-44-22-41 22Z" fill="#fff"/>
-  <path d="M256 247c-39 0-70 31-70 70v40h140v-40c0-39-31-70-70-70Z" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round"/>
-  <path d="m224 315 22 22 44-47" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="104" fill="#fff"/><path d="M38 288 151 132l75 89 85-120 158 187H38Z" fill="#078F7A"/><path d="m94 291 86-47 82 44 66-24 90 28" fill="none" stroke="#A2122A" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 333q93-49 186 0t218 0" fill="none" stroke="#139FD0" stroke-width="28" stroke-linecap="round"/><text x="256" y="439" text-anchor="middle" font-family="Arial,sans-serif" font-size="54" font-weight="800" fill="#A2122A">SÉCU’APN</text></svg>

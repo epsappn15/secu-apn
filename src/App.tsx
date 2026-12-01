@@ -283,8 +283,7 @@ export default function App() {
     {!online && <div className="offline-banner"><WifiOff size={16}/> Mode hors connexion : les ressources enregistrées sur cet appareil restent consultables.</div>}
     <header className="topbar">
       <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('Bibliothèque'); }} aria-label="SÉCU’APN — Accueil">
-        <img className="institution-logo" src="/logos/universite-poitiers.png" alt="Université de Poitiers" />
-        <span className="brand-copy"><b>SÉCU’APN</b><small>SÉCURITÉ · PARTAGE · PÉDAGOGIE</small></span>
+        <img className="application-logo" src="/logos/secu-apn-logo.png?v=1.4.0" alt="SÉCU’APN — Sécurité et gestion des Activités de Pleine Nature" />
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
       <button

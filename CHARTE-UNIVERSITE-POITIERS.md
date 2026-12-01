@@ -1,12 +1,12 @@
-# Adaptation graphique — Université de Poitiers
+# Identité visuelle SÉCU’APN
 
-Les couleurs de référence reprises dans l'interface proviennent du guide d'identité publié par l'Université de Poitiers :
+La version 1.4.0 utilise un logo SÉCU’APN autonome, sans le logotype de l’Université de Poitiers.
 
-- Rouge : RVB 162 / 18 / 42 — `#A2122A` — Pantone 187 C.
-- Taupe : RVB 155 / 137 / 119 — `#9B8977` — Pantone 4/725 C.
+- Logo complet affiché dans le bandeau : `public/logos/secu-apn-logo.png`.
+- Favicon multi-tailles : `public/icons/favicon.ico`.
+- Favicon PNG : `public/icons/secu-apn-32.png`.
+- Icônes PWA : `public/icons/secu-apn-192.png` et `public/icons/secu-apn-512.png`.
+- Icône Apple : `public/icons/secu-apn-apple-touch.png`.
+- Couleurs de l’interface conservées : rouge `#A2122A`, taupe `#9B8977`.
 
-Le logo intégré dans `public/logos/universite-poitiers.png` est le fichier fourni par le demandeur. Il est affiché sans recoloration, recadrage ni déformation.
-
-Références :
-- https://www.univ-poitiers.fr/logos-et-charte-graphique-de-luniversite-de-poitiers/
-- https://www.univ-poitiers.fr/wp-content/uploads/sites/10/2023/07/poitiers-universite-charte-graphique-2012.pdf
+Le symbole graphique du logo (activités de pleine nature) sert de base aux icônes carrées, pour rester identifiable dans les onglets et sur l’écran d’accueil mobile.

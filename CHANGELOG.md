@@ -9,3 +9,9 @@
 
 ## Versions précédentes
 Voir les guides de recette et les changelogs inclus dans les versions précédentes.
+
+## 1.4.0 — Logo SÉCU’APN autonome dans l’interface et en favicon
+- Suppression du logo Université de Poitiers de la proposition utilisée dans l’application.
+- Remplacement du bandeau par le logo SÉCU’APN complet, sans signature universitaire.
+- Remplacement des icônes de navigateur, PWA et Apple Touch par des déclinaisons du pictogramme SÉCU’APN.
+- Invalidation des caches du service worker pour forcer le chargement de la nouvelle identité.
