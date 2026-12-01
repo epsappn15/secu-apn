@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.1' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.2' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -165,7 +165,21 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
   const password = String(req.body?.password || '');
   const { rows } = await query('SELECT * FROM users WHERE email=$1', [email]);
   const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+  const storedPasswordHash = typeof user?.password_hash === 'string' ? user.password_hash : '';
+  if (!user) {
+    return res.status(401).json({ error: 'Identifiants incorrects.' });
+  }
+  if (!storedPasswordHash) {
+    console.warn(`Connexion refusée : aucun hash de mot de passe pour le compte utilisateur id=${user.id}. Une réinitialisation administrateur est nécessaire.`);
+    return res.status(401).json({ error: 'Ce compte doit être réinitialisé par l’administrateur avant de pouvoir se connecter. Vérifiez les paramètres de création du compte administrateur dans Render.' });
+  }
+  let passwordMatches = false;
+  try {
+    passwordMatches = await bcrypt.compare(password, storedPasswordHash);
+  } catch (error) {
+    console.error('Échec de vérification du mot de passe : hash stocké invalide.', error?.message || error);
+  }
+  if (!passwordMatches) {
     return res.status(401).json({ error: 'Identifiants incorrects.' });
   }
   if (user.status === 'pending') return res.status(403).json({ error: 'Votre demande est enregistrée et attend la validation de l’équipe SÉCU’APN.' });
@@ -568,7 +582,7 @@ async function bootstrapInitialAdminFromEnvironment() {
   const password = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
   const provided = Boolean(email || password || process.env.BOOTSTRAP_ADMIN_NAME);
 
-  // No bootstrap variables: normal operation, including all subsequent deploys.
+  // Sans variables bootstrap, fonctionnement normal.
   if (!provided) return;
   if (!email || !password) {
     throw new Error('Initialisation admin incomplète : renseignez BOOTSTRAP_ADMIN_EMAIL et BOOTSTRAP_ADMIN_PASSWORD dans Render.');
@@ -585,18 +599,48 @@ async function bootstrapInitialAdminFromEnvironment() {
 
   const markerKey = 'initial_admin_bootstrap_v1_completed';
   const { rows: markers } = await query('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
-  if (markers.length) {
-    console.log('Initialisation administrateur déjà effectuée ; variables de bootstrap ignorées.');
+  const { rows: targetRows } = await query(
+    'SELECT id,email,role,password_hash FROM users WHERE lower(email)=$1 LIMIT 1',
+    [email]
+  );
+  const target = targetRows[0];
+  const hasValidHash = typeof target?.password_hash === 'string' && /^\$2[aby]\$\d{2}\$/.test(target.password_hash);
+
+  // Réparation du compte désigné explicitement dans Render :
+  // - un compte déjà administrateur sans hash est réinitialisé ;
+  // - si aucun administrateur n'existe, le compte désigné peut être promu admin.
+  // Un compte avec un hash valide n'est jamais réinitialisé automatiquement.
+  const { rows: existingAdmins } = await query("SELECT id,email,password_hash FROM users WHERE role='admin' LIMIT 1");
+  const shouldRepairTarget = target && !hasValidHash && (target.role === 'admin' || (!markers.length && existingAdmins.length === 0));
+  if (shouldRepairTarget) {
+    const passwordHash = await bcrypt.hash(password, 12);
+    await query(
+      `UPDATE users SET password_hash=$1,display_name=$2,role='admin',status='approved',
+       approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),approved_by=NULL WHERE id=$3`,
+      [passwordHash, displayName, target.id]
+    );
+    await query(
+      'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP',
+      [markerKey, `repaired:${email}`]
+    );
+    console.log(`Compte administrateur réparé pour l’adresse configurée dans Render : ${email}.`);
+    console.log('Après une connexion réussie, supprimez les variables BOOTSTRAP_ADMIN_* de Render.');
     return;
   }
 
-  const { rows: existingAdmins } = await query("SELECT id FROM users WHERE role='admin' LIMIT 1");
+  // Marqueur déjà présent : ne jamais réinitialiser un compte qui possède
+  // un hash valide. Cela rend les redéploiements sans effet sur les mots de passe.
+  if (markers.length) {
+    console.log('Initialisation administrateur déjà effectuée ; aucun changement de compte.');
+    return;
+  }
+
   if (existingAdmins.length) {
     await query(
       'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
       [markerKey, 'skipped-existing-admin']
     );
-    console.log('Initialisation administrateur ignorée : un administrateur existe déjà.');
+    console.log(`Un administrateur existe déjà (${existingAdmins[0].email}). Aucun autre compte n’a été promu automatiquement.`);
     return;
   }
 
@@ -605,13 +649,7 @@ async function bootstrapInitialAdminFromEnvironment() {
     const { rows: markerCheck } = await tx('SELECT value FROM app_meta WHERE key=$1', [markerKey]);
     if (markerCheck.length) return;
     const { rows: adminCheck } = await tx("SELECT id FROM users WHERE role='admin' LIMIT 1");
-    if (adminCheck.length) {
-      await tx(
-        'INSERT INTO app_meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
-        [markerKey, 'skipped-existing-admin']
-      );
-      return;
-    }
+    if (adminCheck.length) return;
     await tx(
       `INSERT INTO users(email,password_hash,display_name,role,status,approved_at,approved_by)
        VALUES($1,$2,$3,'admin','approved',CURRENT_TIMESTAMP,NULL)
@@ -620,7 +658,7 @@ async function bootstrapInitialAdminFromEnvironment() {
        approved_at=CURRENT_TIMESTAMP,approved_by=NULL`,
       [email, passwordHash, displayName]
     );
-    const { rows: adminRows } = await tx('SELECT id FROM users WHERE email=$1', [email]);
+    const { rows: adminRows } = await tx('SELECT id FROM users WHERE lower(email)=$1', [email]);
     if (adminRows[0]) {
       await tx(
         `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
@@ -640,4 +678,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.1 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.3.2 démarrée sur ${port}; base Turso connectée.`));

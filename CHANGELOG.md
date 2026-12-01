@@ -46,3 +46,10 @@
 - Marqueur de bootstrap durable enregistré dans Turso, pour une initialisation strictement unique.
 - Aucun mot de passe n’est écrit dans les logs ; les variables temporaires sont à supprimer après la première connexion.
 - Mise à jour du numéro de version API et des caches PWA.
+
+
+## 1.3.2 — Correctif connexion administrateur / Turso
+- Ajout idempotent de `users.password_hash` pour les bases préexistantes.
+- Réparation sécurisée du hash du compte admin explicitement configuré dans Render lorsque le champ manque.
+- Garde-fou de connexion : un hash absent ne provoque plus un HTTP 500.
+- Incrément du cache PWA afin d'éviter de servir l'ancienne interface.

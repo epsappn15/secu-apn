@@ -67,6 +67,35 @@ export async function runMigrations() {
   const statements = sql.split(';').map((part) => part.trim()).filter(Boolean);
   for (const statement of statements) await query(statement);
 
+  // Compatibilité avec les bases Turso créées par d'anciens prototypes :
+  // certaines tables users préexistantes ne possédaient pas password_hash.
+  // On ajoute la colonne si nécessaire sans supprimer ni réinitialiser les comptes.
+  const { rows: userColumnRows } = await query('PRAGMA table_info(users)');
+  const userColumns = new Map(userColumnRows.map((column) => {
+    const actualName = String(column.name || column.Name || '');
+    return [actualName.toLowerCase(), actualName];
+  }));
+  if (!userColumns.has('password_hash')) {
+    await query('ALTER TABLE users ADD COLUMN password_hash TEXT');
+    userColumns.set('password_hash', 'password_hash');
+    console.warn('Migration utilisateurs : colonne password_hash ajoutée. Les comptes concernés seront réinitialisés par le bootstrap administrateur.');
+  }
+
+  // Si une ancienne version stockait déjà un hash sous un autre nom, le reprendre
+  // uniquement lorsqu'il s'agit clairement d'un hash bcrypt ; ne jamais convertir
+  // ni recopier un mot de passe en clair.
+  const legacyHashColumn = ['passwordhash', 'hashed_password', 'password_digest', 'pass_hash', 'password']
+    .map((name) => userColumns.get(name))
+    .find(Boolean);
+  if (legacyHashColumn) {
+    const quotedColumn = `\"${legacyHashColumn}\"`;
+    await query(
+      `UPDATE users SET password_hash=${quotedColumn}
+       WHERE (password_hash IS NULL OR password_hash='')
+         AND substr(${quotedColumn},1,4) IN ('$2a$','$2b$','$2y$')`
+    );
+  }
+
   // Migration additive et idempotente : conserve les bases déjà créées en production.
   // Selon la version du client libSQL, PRAGMA table_info peut exposer ses colonnes
   // sous une forme différente. On tente donc l'ALTER TABLE et on ne tolère que
@@ -84,7 +113,7 @@ export async function runMigrations() {
                ON document_versions(status, created_at DESC)`);
   await query(`CREATE INDEX IF NOT EXISTS saved_documents_document_idx
                ON saved_documents(document_id)`);
-  console.log('Schéma Turso vérifié (migration v1.2.2 incluse).');
+  console.log('Schéma Turso vérifié (migration v1.3.2 incluse).');
 }
 
 export class TursoSessionStore extends session.Store {

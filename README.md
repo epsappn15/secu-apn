@@ -1,4 +1,4 @@
-# SÉCU’APN — version 1.3.1
+# SÉCU’APN — version 1.3.2
 
 Plateforme collaborative de ressources documentaires et pédagogiques pour la sécurité des activités de pleine nature.
 
@@ -9,7 +9,7 @@ Plateforme collaborative de ressources documentaires et pédagogiques pour la s�
 - **Turso** : base SQL distante libSQL/SQLite pour les comptes, fiches, versions, alertes et sessions.
 - **PWA** : application installable sur ordinateur, tablette et smartphone.
 
-## Fonctions livrées en version 1.3.1
+## Fonctions livrées en version 1.3.2
 
 ### 1. Comptes et validation
 - Inscription libre d’éducateurs avec compte initialement en attente.
@@ -136,3 +136,12 @@ Le logo est utilisé tel que fourni, en conservant ses proportions et son espace
 - Ajout d’un mécanisme de création du premier administrateur à partir de variables Render (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`).
 - Initialisation exécutée une seule fois et protégée par un marqueur conservé dans Turso ; aucun mot de passe n’est écrit dans les journaux.
 - Compatible avec les services Render Free qui ne proposent pas d’accès Shell.
+
+
+## Version 1.3.2 — Réparation du mot de passe administrateur
+
+- Migration additive qui ajoute `users.password_hash` si une base Turso préexistante ne contient pas cette colonne.
+- Reprise d'un hash bcrypt existant depuis quelques noms de colonne historiques connus ; aucun mot de passe en clair n'est copié.
+- Le bootstrap Render répare le hash manquant du compte explicitement désigné si celui-ci est administrateur (ou si aucun autre administrateur n'existe).
+- La connexion ne provoque plus d'erreur HTTP 500 lorsqu'un hash est absent : elle répond avec un message explicite.
+- Aucun compte, document ou fichier PDF n'est supprimé. Les déploiements ultérieurs ne réinitialisent pas un hash déjà valide.

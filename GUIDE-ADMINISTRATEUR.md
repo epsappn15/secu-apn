@@ -1,4 +1,4 @@
-# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.1
+# Guide de mise en service de l’espace administrateur SÉCU’APN — V1.3.2
 
 ## 1. Créer le premier compte administrateur sans Shell Render
 
@@ -39,3 +39,10 @@ Le **Journal d’activité** conserve les opérations d’administration et de m
 - Administrateur : tableau de bord, gestion des comptes, modération et journal d’activité.
 - Modérateur : file de modération des documents uniquement.
 - Éducateur : contribution documentaire après validation de son compte.
+
+
+## Réparation d'un compte existant sans hash (V1.3.2)
+
+Si une tentative précédente de création admin a laissé un compte sans hash, conserver/renseigner dans Render les variables `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` et `BOOTSTRAP_ADMIN_PASSWORD` avec l'adresse exacte du compte administrateur à réparer. La migration ajoute `password_hash` si elle manque. Au démarrage, le bootstrap répare le compte désigné uniquement si son hash est absent/invalide et qu'aucun autre administrateur distinct n'est présent. Un compte disposant déjà d'un hash valide n'est pas réinitialisé.
+
+Après une connexion réussie, supprimer les trois variables `BOOTSTRAP_ADMIN_*` dans Render. Ne jamais communiquer le mot de passe.
