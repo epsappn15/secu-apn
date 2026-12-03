@@ -4,7 +4,7 @@ import {
   Bell, BookOpen, Check, CheckCircle2, Download, FileClock, FilePlus2,
   FileText, History, LogOut, Menu, QrCode, Search, ShieldCheck,
   UploadCloud, UserCheck, Users, WifiOff, X, Bookmark, BookmarkCheck, RefreshCw,
-  Activity, FileCheck2, Gauge, ClipboardList, UserRoundCheck
+  Activity, FileCheck2, Gauge, ClipboardList, UserRoundCheck, Pencil, Trash2, Library
 } from 'lucide-react';
 
 type User = { id: number; email: string; displayName: string; organization?: string; role: string; status?: string };
@@ -21,15 +21,16 @@ type PendingDoc = {
 };
 type Notification = { id: number; title: string; body: string; document_id?: string; read_at?: string; created_at: string };
 type Version = { id: number; version_number: number; original_filename: string; file_size: number; change_note?: string; status: string; created_at: string; reviewed_at?: string };
+type ManagedDoc = Doc & { owner_id: number; author_email: string; created_at: string; updated_at: string; latest_version_status?: string };
 type AdminStats = { totalUsers: number; pendingUsers: number; approvedUsers: number; suspendedUsers: number; moderators: number; totalDocuments: number; publishedDocuments: number; awaitingReview: number; totalVersions: number };
 type AuditEvent = { id: number; action: string; entity_type: string; entity_id?: string; detail?: string; created_at: string; actor_name?: string; actor_email?: string };
-const auditLabels: Record<string, string> = { admin_bootstrap: 'Initialisation administrateur', user_approved: 'Compte validé', user_rejected: 'Compte refusé', user_suspended: 'Compte suspendu', user_pending: 'Compte remis en attente', user_role_changed: 'Rôle modifié', document_version_reviewed: 'Version documentaire examinée' };
+const auditLabels: Record<string, string> = { admin_bootstrap: 'Initialisation administrateur', user_approved: 'Compte validé', user_rejected: 'Compte refusé', user_suspended: 'Compte suspendu', user_pending: 'Compte remis en attente', user_role_changed: 'Rôle modifié', document_version_reviewed: 'Version documentaire examinée', document_metadata_updated: 'Fiche modifiée', document_deleted: 'Fiche supprimée' };
 
 const activities = ['Toutes', 'Randonnée', 'VTT', 'Escalade', 'Canoë-kayak', 'Course d’orientation', 'Voile', 'Stand Up Paddle', 'Autres activités de pleine nature'];
 const resourceTypes = ['Fiche pratique', 'Fiche réflexe', 'Protocole', 'Fiche technique', 'Support pédagogique', 'Réglementation', 'Retour d’expérience'];
 const statusLabels: Record<string, string> = {
   pending: 'En attente de validation', approved: 'Compte validé', rejected: 'Compte refusé', suspended: 'Compte suspendu',
-  pending_review: 'En attente de modération', published: 'Publié', changes_requested: 'Corrections demandées'
+  pending_review: 'En attente de modération', published: 'Publié', changes_requested: 'Corrections demandées', archived: 'Archivé'
 };
 
 async function api(url: string, options: RequestInit = {}) {
@@ -71,7 +72,11 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [pending, setPending] = useState<PendingDoc[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-  const [adminSection, setAdminSection] = useState<'Vue d’ensemble' | 'Comptes' | 'Documents' | 'Journal'>('Vue d’ensemble');
+  const [managedDocs, setManagedDocs] = useState<ManagedDoc[]>([]);
+  const [editingDoc, setEditingDoc] = useState<Doc | null>(null);
+  const [editDraft, setEditDraft] = useState({ title: '', summary: '', activity: 'Randonnée', resourceType: 'Fiche pratique' });
+  const [deleteTarget, setDeleteTarget] = useState<Doc | null>(null);
+  const [adminSection, setAdminSection] = useState<'Vue d’ensemble' | 'Comptes' | 'Documents' | 'Catalogue' | 'Journal'>('Vue d’ensemble');
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [userFilter, setUserFilter] = useState('pending');
@@ -119,6 +124,10 @@ export default function App() {
     try { const data = await api(`/api/admin/users?status=${encodeURIComponent(userFilter)}`); setAdminUsers(data.users || []); }
     catch (error) { setMessage((error as Error).message); }
   }
+  async function loadAdminDocuments() {
+    try { const data = await api('/api/admin/documents'); setManagedDocs(data.documents || []); }
+    catch (error) { setMessage((error as Error).message); }
+  }
   async function loadAdminOverview() {
     try { const data = await api('/api/admin/overview'); setAdminStats(data.stats || null); }
     catch (error) { setMessage((error as Error).message); }
@@ -164,7 +173,7 @@ export default function App() {
   useEffect(() => {
     if (tab === 'Administration') {
       if (user?.role === 'admin' || user?.role === 'moderator') loadPending();
-      if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); }
+      if (user?.role === 'admin') { loadAdminUsers(); loadAdminOverview(); loadAuditEvents(); loadAdminDocuments(); }
     }
   }, [tab, userFilter, user]);
   useEffect(() => {
@@ -279,11 +288,49 @@ export default function App() {
     } catch (error) { setMessage((error as Error).message); }
   }
 
+  function openDocumentEditor(doc: Doc) {
+    setEditingDoc(doc);
+    setEditDraft({ title: doc.title, summary: doc.summary, activity: doc.activity, resourceType: doc.resource_type });
+  }
+  async function saveDocumentMetadata(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingDoc) return;
+    setBusy(true);
+    try {
+      const data = await api(`/api/documents/${editingDoc.id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...editDraft })
+      });
+      setMessage(data.message || 'Fiche mise à jour.');
+      setEditingDoc(null);
+      await Promise.all([loadDocs(), loadPersonal()]);
+      if (user?.role === 'admin') { await loadAdminDocuments(); await loadAdminOverview(); await loadAuditEvents(); }
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function confirmDeleteDocument() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setBusy(true);
+    try {
+      const data = await api(`/api/documents/${target.id}`, { method: 'DELETE' });
+      const worker = navigator.serviceWorker?.controller;
+      worker?.postMessage({ type: 'REMOVE_DOCUMENT_PDFS', documentId: target.id });
+      setOfflineSaved((old) => old.filter((key) => !key.startsWith(`${target.id}:`)));
+      localStorage.setItem('secuapn-offline-pdfs', JSON.stringify(offlineSaved.filter((key) => !key.startsWith(`${target.id}:`))));
+      setMessage(data.message || 'Document supprimé.');
+      setDeleteTarget(null);
+      await Promise.all([loadDocs(), loadPersonal()]);
+      if (user?.role === 'admin') { await loadAdminDocuments(); await loadAdminOverview(); await loadAuditEvents(); }
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
   return <div className="shell">
     {!online && <div className="offline-banner"><WifiOff size={16}/> Mode hors connexion : les ressources enregistrées sur cet appareil restent consultables.</div>}
     <header className="topbar">
       <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('Bibliothèque'); }} aria-label="SÉCU’APN — Accueil">
-        <img className="application-logo" src="/logos/secu-apn-logo.png?v=1.4.0" alt="SÉCU’APN — Sécurité et gestion des Activités de Pleine Nature" />
+        <img className="application-logo" src="/logos/secu-apn-logo.png?v=1.4.1" alt="SÉCU’APN — Sécurité et gestion des Activités de Pleine Nature" />
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
       <button
@@ -347,6 +394,7 @@ export default function App() {
             <div className="personal-card-head"><div><span className="tag">{doc.activity}</span><h3>{doc.title}</h3><p>{doc.resource_type} · version déposée v{doc.current_version}{doc.published_version ? ` · version publique v${doc.published_version}` : ''}</p></div><span className={`status-pill ${doc.status === 'published' ? 'approved' : 'waiting'}`}>{statusLabel(doc.latest_version_status || doc.status)}</span></div>
             {doc.latest_change_note && <p className="muted">Dernière note : {doc.latest_change_note}</p>}
             {Number(doc.published_version || 0) > 0 && <div className="card-actions"><a href={`/api/documents/${doc.id}/download?version=${doc.published_version}`}><Download size={15}/> Version publiée</a><button onClick={() => showHistory(doc)}><History size={15}/> Historique</button></div>}
+            <div className="card-actions document-manage-actions"><button onClick={() => openDocumentEditor(doc)}><Pencil size={14}/> Modifier les informations</button><button className="danger-button" onClick={() => setDeleteTarget(doc)}><Trash2 size={14}/> Supprimer la fiche</button></div>
             <details className="version-form"><summary><FilePlus2 size={16}/> Proposer une nouvelle version</summary>
               <div className="form compact"><label>Changements apportés<textarea rows={3} value={versionNotes[doc.id] || ''} onChange={(event) => setVersionNotes((old) => ({ ...old, [doc.id]: event.target.value }))} placeholder="Précisez les éléments actualisés…"/></label>
                 <label className="file-input">Nouveau PDF<input type="file" accept="application/pdf,.pdf" onChange={(event) => setVersionFiles((old) => ({ ...old, [doc.id]: event.target.files?.[0] }))}/>{versionFiles[doc.id] && <small>{versionFiles[doc.id]?.name} · {formatSize(versionFiles[doc.id]?.size)}</small>}</label>
@@ -391,6 +439,7 @@ export default function App() {
           {user?.role === 'admin' && <button className={adminSection === 'Vue d’ensemble' ? 'selected' : ''} onClick={() => { setAdminSection('Vue d’ensemble'); loadAdminOverview(); }}><Gauge size={16}/> Vue d’ensemble</button>}
           {user?.role === 'admin' && <button className={adminSection === 'Comptes' ? 'selected' : ''} onClick={() => { setAdminSection('Comptes'); loadAdminUsers(); }}><Users size={16}/> Comptes utilisateurs</button>}
           <button className={adminSection === 'Documents' ? 'selected' : ''} onClick={() => { setAdminSection('Documents'); loadPending(); }}><ShieldCheck size={16}/> Modération <span className="tab-count">{pending.length}</span></button>
+          {user?.role === 'admin' && <button className={adminSection === 'Catalogue' ? 'selected' : ''} onClick={() => { setAdminSection('Catalogue'); loadAdminDocuments(); }}><Library size={16}/> Catalogue publié</button>}
           {user?.role === 'admin' && <button className={adminSection === 'Journal' ? 'selected' : ''} onClick={() => { setAdminSection('Journal'); loadAuditEvents(); }}><ClipboardList size={16}/> Journal d’activité</button>}
         </div>
         {adminSection === 'Vue d’ensemble' && user?.role === 'admin' && <>
@@ -410,6 +459,13 @@ export default function App() {
           <div className="admin-recent"><div className="admin-dashboard-head"><div><h3>Activité récente</h3><p className="muted">Dernières actions réalisées dans l’administration.</p></div><button className="inline-link" onClick={() => { setAdminSection('Journal'); loadAuditEvents(); }}>Voir le journal complet</button></div>
             {auditEvents.length ? auditEvents.slice(0,6).map((event) => <div className="admin-audit-row" key={event.id}><span className="audit-dot"/><div><b>{auditLabels[event.action] || event.action}</b><small>{event.actor_name || 'Système'} · {event.entity_type}{event.entity_id ? ` #${event.entity_id}` : ''}</small></div><time>{formatDate(event.created_at)}</time></div>) : <p className="muted">Aucune action enregistrée pour le moment.</p>}
           </div>
+        </>}
+        {adminSection === 'Catalogue' && user?.role === 'admin' && <>
+          <div className="section-heading admin-heading"><div><h3>Gestion du catalogue</h3><p className="muted">Modifie les informations publiques ou supprime une fiche et ses PDF.</p></div><button className="outline small" onClick={loadAdminDocuments}><RefreshCw size={14}/> Actualiser</button></div>
+          {managedDocs.length ? <div className="stack-list">{managedDocs.map((doc) => <article className="personal-card" key={doc.id}>
+            <div className="personal-card-head"><div><span className="tag">{doc.activity} · {doc.resource_type}</span><h3>{doc.title}</h3><p>{doc.author} ({doc.author_email}) · {Number(doc.published_version || 0) > 0 ? `version publique v${doc.published_version}` : 'Aucune version publiée'}</p><p>{doc.summary}</p></div><span className={`status-pill ${doc.status === 'published' ? 'approved' : 'waiting'}`}>{statusLabel(doc.status)}</span></div>
+            <div className="card-actions document-manage-actions"><button onClick={() => openDocumentEditor(doc)}><Pencil size={14}/> Modifier</button><button className="danger-button" onClick={() => setDeleteTarget(doc)}><Trash2 size={14}/> Supprimer définitivement</button></div>
+          </article>)}</div> : <div className="empty"><Library size={34}/><h3>Aucun document dans le catalogue</h3><p>Les documents déposés apparaîtront ici pour leur gestion.</p></div>}
         </>}
         {adminSection === 'Journal' && user?.role === 'admin' && <div className="admin-recent"><div className="admin-dashboard-head"><div><h3>Journal d’activité</h3><p className="muted">Historique des actions administratives et de modération.</p></div><button className="outline small" onClick={loadAuditEvents}><RefreshCw size={14}/> Actualiser</button></div>
           {auditEvents.length ? auditEvents.map((event) => <div className="admin-audit-row" key={event.id}><span className="audit-dot"/><div><b>{auditLabels[event.action] || event.action}</b><small>{event.actor_name || 'Système'} ({event.actor_email || '—'}) · {event.entity_type}{event.entity_id ? ` #${event.entity_id}` : ''}</small></div><time>{formatDate(event.created_at)}</time></div>) : <div className="empty"><ClipboardList/><h3>Aucune activité enregistrée</h3></div>}
@@ -444,6 +500,15 @@ export default function App() {
     </footer>
 
     {qr && <div className="modal" onClick={() => setQr(null)}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close" onClick={() => setQr(null)}>×</button><h3>QR Code de la fiche</h3><img src={qr} alt="QR Code de la fiche"/><p>Scanne pour retrouver cette ressource.</p><a download="secu-apn-qr.png" href={qr}>Télécharger le QR Code</a></div></div>}
+    {editingDoc && <div className="modal" onClick={() => setEditingDoc(null)}><div className="modal-card document-editor-modal" onClick={(event) => event.stopPropagation()}><button className="close" onClick={() => setEditingDoc(null)}>×</button><p className="eyebrow">GESTION DOCUMENTAIRE</p><h3>Modifier la fiche</h3><p className="muted">Les informations publiques sont mises à jour immédiatement. Le remplacement du PDF passe toujours par une nouvelle version et la modération.</p><form className="form compact" onSubmit={saveDocumentMetadata}>
+      <label>Titre<input required maxLength={160} value={editDraft.title} onChange={(event) => setEditDraft((old) => ({ ...old, title: event.target.value }))}/></label>
+      <label>Catégorie / activité<select value={editDraft.activity} onChange={(event) => setEditDraft((old) => ({ ...old, activity: event.target.value }))}>{activities.slice(1).map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label>Type de ressource<select value={editDraft.resourceType} onChange={(event) => setEditDraft((old) => ({ ...old, resourceType: event.target.value }))}>{resourceTypes.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label>Résumé / commentaires publics<textarea required maxLength={3000} rows={5} value={editDraft.summary} onChange={(event) => setEditDraft((old) => ({ ...old, summary: event.target.value }))}/></label>
+      <div className="modal-actions"><button type="button" className="outline" onClick={() => setEditingDoc(null)}>Annuler</button><button className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer les modifications'}</button></div>
+    </form></div></div>}
+    {deleteTarget && <div className="modal" onClick={() => !busy && setDeleteTarget(null)}><div className="modal-card document-delete-modal" onClick={(event) => event.stopPropagation()}><button className="close" disabled={busy} onClick={() => setDeleteTarget(null)}>×</button><div className="delete-warning-icon"><Trash2 size={25}/></div><h3>Supprimer définitivement cette fiche ?</h3><p><b>{deleteTarget.title}</b></p><p className="muted">Cette action supprime la fiche du catalogue, ses versions PDF, son historique de modération, les suivis et les alertes associées. Elle ne peut pas être annulée.</p><div className="modal-actions"><button className="outline" disabled={busy} onClick={() => setDeleteTarget(null)}>Annuler</button><button className="danger-button" disabled={busy} onClick={confirmDeleteDocument}>{busy ? 'Suppression…' : 'Supprimer définitivement'}</button></div></div></div>}
+
     {historyDoc && <div className="modal" onClick={() => setHistoryDoc(null)}><div className="modal-card history-modal" onClick={(event) => event.stopPropagation()}><button className="close" onClick={() => setHistoryDoc(null)}>×</button><p className="eyebrow">SUIVI DOCUMENTAIRE</p><h3>Historique des versions</h3><p className="muted">{historyDoc.title}</p>
       <div className="history-list">{versions.map((version) => <div className="history-row" key={version.id}><div className="history-marker"><FileClock size={17}/></div><div className="history-detail"><b>Version {version.version_number}</b><span>{formatDate(version.created_at)} · {formatSize(version.file_size)}</span>{version.change_note && <p>{version.change_note}</p>}</div><span className={`status-pill ${version.status === 'published' ? 'approved' : 'waiting'}`}>{statusLabel(version.status)}</span>{version.status === 'published' && <a className="history-download" href={`/api/documents/${historyDoc.id}/download?version=${version.version_number}`}><Download size={14}/> PDF</a>}</div>)}</div>
     </div></div>}

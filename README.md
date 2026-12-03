@@ -180,3 +180,8 @@ La couche de données normalise maintenant les noms de colonnes issus des schém
 ## Version 1.3.9
 
 Cette version corrige la lecture des résultats Turso Compat utilisée par l’authentification et l’espace administrateur. Voir `GUIDE-MISE-A-JOUR-V1.3.9.md`.
+
+
+## Version 1.4.1 — Gestion des documents publiés
+
+Les déposants peuvent modifier les métadonnées de leurs fiches (titre, activité/catégorie, type de ressource et résumé/commentaire public) depuis « Mon espace ». Les administrateurs disposent en plus de l’onglet « Catalogue publié » dans l’espace Administration pour rechercher et gérer l’ensemble des fiches. Le déposant ou un administrateur peut supprimer définitivement une fiche ; la suppression retire les fichiers PDF et les versions associées, les événements de modération, suivis et alertes. Une trace d’audit de la suppression reste conservée. Le remplacement du PDF continue de passer par le dépôt d’une nouvelle version et sa modération : la version publique actuelle reste disponible tant que la nouvelle version n’est pas approuvée.

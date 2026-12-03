@@ -1,7 +1,7 @@
-const SHELL_CACHE = 'secu-apn-shell-v1.4.0';
-const DATA_CACHE = 'secu-apn-public-data-v1.4.0';
-const PDF_CACHE = 'secu-apn-pdfs-v1.4.0';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/secu-apn.svg', '/icons/favicon.ico?v=1.4.0', '/icons/secu-apn-32.png?v=1.4.0', '/icons/secu-apn-192.png?v=1.4.0', '/icons/secu-apn-512.png?v=1.4.0', '/icons/secu-apn-apple-touch.png?v=1.4.0', '/logos/secu-apn-logo.png?v=1.4.0'];
+const SHELL_CACHE = 'secu-apn-shell-v1.4.1';
+const DATA_CACHE = 'secu-apn-public-data-v1.4.1';
+const PDF_CACHE = 'secu-apn-pdfs-v1.4.1';
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/secu-apn.svg', '/icons/favicon.ico?v=1.4.1', '/icons/secu-apn-32.png?v=1.4.1', '/icons/secu-apn-192.png?v=1.4.1', '/icons/secu-apn-512.png?v=1.4.1', '/icons/secu-apn-apple-touch.png?v=1.4.1', '/logos/secu-apn-logo.png?v=1.4.1'];
 const MAX_OFFLINE_PDFS = 30;
 
 self.addEventListener('install', (event) => {
@@ -42,6 +42,13 @@ self.addEventListener('message', (event) => {
     })());
   }
   if (data.type === 'CLEAR_OFFLINE_PDFS') event.waitUntil(caches.delete(PDF_CACHE));
+  if (data.type === 'REMOVE_DOCUMENT_PDFS') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(PDF_CACHE);
+      const keys = await cache.keys();
+      await Promise.all(keys.filter((request) => new URL(request.url).pathname.includes(`/api/documents/${String(data.documentId || '')}/download`)).map((request) => cache.delete(request)));
+    })());
+  }
 });
 
 self.addEventListener('fetch', (event) => {

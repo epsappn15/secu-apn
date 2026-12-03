@@ -146,3 +146,18 @@ button.admin-stat-card{cursor:pointer;font:inherit}
   .topbar nav.open{display:flex}
   .session{display:none}
 }
+
+/* Gestion des fiches publiées : édition et suppression contrôlées. */
+.document-manage-actions{margin-top:12px;padding-top:10px;border-top:1px solid var(--up-line,#E5DED8)}
+.document-manage-actions .danger-button{display:inline-flex;align-items:center;gap:7px}
+.document-editor-modal{max-width:620px;max-height:88vh;overflow:auto;text-align:left}
+.document-editor-modal>h3,.document-delete-modal>h3{font:800 22px Manrope;color:var(--up-ink,#342D29);margin:4px 0 8px}
+.document-editor-modal>.muted,.document-delete-modal>.muted{font-size:12px;line-height:1.55}
+.document-editor-modal .form{margin-top:16px;text-align:left}
+.document-editor-modal .form label{display:grid;gap:7px;text-align:left;color:var(--up-ink,#342D29);font-size:12px;font-weight:700}
+.document-editor-modal .form input,.document-editor-modal .form select,.document-editor-modal .form textarea{width:100%;border:1px solid var(--up-line,#DED3C9);border-radius:9px;padding:11px 12px;color:var(--up-ink,#342D29);background:#fff;font:14px 'DM Sans';}
+.document-delete-modal{max-width:440px;text-align:left}
+.delete-warning-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:#F7E9EC;color:var(--up-red,#A2122A);margin:4px 0 16px}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
+.modal-actions button{min-height:40px}
+@media(max-width:600px){.document-editor-modal,.document-delete-modal{padding:22px 18px}.modal-actions{flex-direction:column-reverse}.modal-actions button{width:100%}.document-manage-actions button{flex:1}}

@@ -133,7 +133,7 @@ function documentFilePath(storedFilename) {
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await query('SELECT 1');
-  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.3.9' });
+  res.json({ ok: true, service: 'secu-apn-api', database: 'connected', version: '1.4.1' });
 }));
 
 // 1. Comptes, inscription et validation par l'administration.
@@ -430,6 +430,76 @@ app.post('/api/documents/:id/versions', requireAuth, upload.single('file'), asyn
   res.status(201).json({ message: `Version ${nextVersion} transmise à la modération. La version publique actuelle reste disponible.`, version: nextVersion });
 }));
 
+
+
+// Mise à jour des métadonnées d'une fiche publiée ou en cours : le PDF et ses
+// versions ne changent pas. Le déposant ou un administrateur peut corriger
+// le titre, le résumé/commentaire public, l'activité et le type de ressource.
+app.put('/api/documents/:id', requireAuth, asyncRoute(async (req, res) => {
+  const { rows: existingRows } = await query(
+    'SELECT id,owner_id,title,status,published_version FROM documents WHERE id=$1',
+    [req.params.id]
+  );
+  const existing = existingRows[0];
+  if (!existing) return res.status(404).json({ error: 'Document introuvable.' });
+  if (Number(existing.owner_id) !== Number(req.user.id) && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Seul le déposant ou un administrateur peut modifier cette fiche.' });
+  }
+  if (existing.status === 'archived') return res.status(409).json({ error: 'Cette fiche est supprimée de la bibliothèque et ne peut plus être modifiée.' });
+
+  const title = String(req.body?.title || '').trim();
+  const summary = String(req.body?.summary || '').trim();
+  const activity = String(req.body?.activity || '');
+  const resourceType = String(req.body?.resourceType || '');
+  if (!title || !summary || title.length > 160 || summary.length > 3000 ||
+      !allowedActivities.has(activity) || !allowedResourceTypes.has(resourceType)) {
+    return res.status(400).json({ error: 'Vérifiez le titre, le résumé/commentaire, l’activité et le type de ressource.' });
+  }
+
+  await query(
+    `UPDATE documents SET title=$1,summary=$2,activity=$3,resource_type=$4,updated_at=CURRENT_TIMESTAMP WHERE id=$5`,
+    [title, summary, activity, resourceType, req.params.id]
+  );
+  await audit(req.user.id, 'document_metadata_updated', 'document', req.params.id, {
+    title, activity, resourceType, published: Number(existing.published_version || 0) > 0
+  });
+  if (Number(existing.published_version || 0) > 0) {
+    await notifyFollowers(req.params.id, Number(existing.owner_id), 'Fiche documentaire mise à jour', `Les informations de la fiche « ${title} » ont été mises à jour.`);
+  }
+  res.json({ ok: true, message: 'Les informations de la fiche ont été mises à jour.' });
+}));
+
+// Suppression définitive d'une fiche à la demande de son déposant ou d'un
+// administrateur. Les événements et fichiers associés sont retirés ; une
+// trace d'audit non sensible est conservée.
+app.delete('/api/documents/:id', requireAuth, asyncRoute(async (req, res) => {
+  const { rows: docs } = await query(
+    'SELECT id,owner_id,title,published_version FROM documents WHERE id=$1',
+    [req.params.id]
+  );
+  const doc = docs[0];
+  if (!doc) return res.status(404).json({ error: 'Document introuvable.' });
+  if (Number(doc.owner_id) !== Number(req.user.id) && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Seul le déposant ou un administrateur peut supprimer cette fiche.' });
+  }
+  const { rows: files } = await query(
+    'SELECT stored_filename FROM document_versions WHERE document_id=$1', [doc.id]
+  );
+  await withTransaction(async (tx) => {
+    await tx('DELETE FROM moderation_events WHERE document_id=$1', [doc.id]);
+    await tx('DELETE FROM notifications WHERE document_id=$1', [doc.id]);
+    await tx('DELETE FROM saved_documents WHERE document_id=$1', [doc.id]);
+    await tx('DELETE FROM document_versions WHERE document_id=$1', [doc.id]);
+    await tx('DELETE FROM documents WHERE id=$1', [doc.id]);
+    await tx(
+      'INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail) VALUES($1,$2,$3,$4,$5)',
+      [req.user.id, 'document_deleted', 'document', String(doc.id), JSON.stringify({ title: doc.title, hadPublishedVersion: Number(doc.published_version || 0) > 0 })]
+    );
+  });
+  await Promise.all(files.map((item) => fs.promises.unlink(documentFilePath(item.stored_filename)).catch(() => {})));
+  res.json({ ok: true, message: `La fiche « ${doc.title} » et ses fichiers ont été supprimés.` });
+}));
+
 // Suivi des fiches : les abonnés reçoivent une notification interne lorsqu'une nouvelle version est validée.
 app.get('/api/me/followed', requireAuth, asyncRoute(async (req, res) => {
   const { rows } = await query(
@@ -495,6 +565,21 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, asyncRoute(async (_req
     }
   });
 }));
+
+app.get('/api/admin/documents', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT d.id,d.owner_id,d.title,d.summary,d.activity,d.resource_type,d.status,
+      d.current_version,d.published_version,d.created_at,d.updated_at,d.published_at,
+      u.display_name AS author,u.email AS author_email,
+      (SELECT COUNT(*) FROM document_versions v WHERE v.document_id=d.id) AS version_count,
+      (SELECT v.status FROM document_versions v WHERE v.document_id=d.id ORDER BY v.version_number DESC LIMIT 1) AS latest_version_status
+     FROM documents d JOIN users u ON u.id=d.owner_id
+     ORDER BY CASE WHEN d.status='published' THEN 0 WHEN d.status='pending_review' THEN 1 ELSE 2 END,
+       d.updated_at DESC LIMIT 500`
+  );
+  res.json({ documents: rows });
+}));
+
 app.get('/api/admin/audit', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
   const { rows } = await query(
     `SELECT a.id,a.action,a.entity_type,a.entity_id,a.detail,a.created_at,
@@ -775,4 +860,4 @@ async function bootstrapInitialAdminFromEnvironment() {
 const port = process.env.PORT || 10000;
 await runMigrations();
 await bootstrapInitialAdminFromEnvironment();
-app.listen(port, () => console.log(`SÉCU’APN API v1.3.9 démarrée sur ${port}; base Turso connectée.`));
+app.listen(port, () => console.log(`SÉCU’APN API v1.4.1 démarrée sur ${port}; base Turso connectée.`));
