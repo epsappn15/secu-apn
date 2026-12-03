@@ -185,3 +185,7 @@ Cette version corrige la lecture des résultats Turso Compat utilisée par l’a
 ## Version 1.4.1 — Gestion des documents publiés
 
 Les déposants peuvent modifier les métadonnées de leurs fiches (titre, activité/catégorie, type de ressource et résumé/commentaire public) depuis « Mon espace ». Les administrateurs disposent en plus de l’onglet « Catalogue publié » dans l’espace Administration pour rechercher et gérer l’ensemble des fiches. Le déposant ou un administrateur peut supprimer définitivement une fiche ; la suppression retire les fichiers PDF et les versions associées, les événements de modération, suivis et alertes. Une trace d’audit de la suppression reste conservée. Le remplacement du PDF continue de passer par le dépôt d’une nouvelle version et sa modération : la version publique actuelle reste disponible tant que la nouvelle version n’est pas approuvée.
+
+
+## Version 1.4.2 — Ajustement du bandeau d’accueil
+La mention « La communauté des éducateurs APN » a été retirée du bandeau d’accueil. Le logo SÉCU’APN, les couleurs de l’application et les fonctions documentaires sont conservés. Les caches PWA sont renouvelés à cette version.

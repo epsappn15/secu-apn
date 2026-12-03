@@ -25,3 +25,9 @@ Voir les guides de recette et les changelogs inclus dans les versions précéden
 - Une nouvelle version PDF continue de passer par le circuit de modération existant ; le PDF publié n’est jamais remplacé directement par un dépôt en attente.
 - Nettoyage des PDF hors connexion de l’appareil lors de la suppression de la fiche.
 - Aucun changement de schéma Turso.
+
+
+## 1.4.2 — Suppression de la mention du bandeau
+- Suppression du texte « La communauté des éducateurs APN » dans le bandeau d’accueil.
+- Conservation du titre « La sécurité se partage. » et du texte de présentation.
+- Incrémentation des caches PWA et des URL des ressources pour appliquer la mise à jour sans conserver l’ancien bandeau.

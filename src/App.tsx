@@ -330,7 +330,7 @@ export default function App() {
     {!online && <div className="offline-banner"><WifiOff size={16}/> Mode hors connexion : les ressources enregistrées sur cet appareil restent consultables.</div>}
     <header className="topbar">
       <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('Bibliothèque'); }} aria-label="SÉCU’APN — Accueil">
-        <img className="application-logo" src="/logos/secu-apn-logo.png?v=1.4.1" alt="SÉCU’APN — Sécurité et gestion des Activités de Pleine Nature" />
+        <img className="application-logo" src="/logos/secu-apn-logo.png?v=1.4.2" alt="SÉCU’APN — Sécurité et gestion des Activités de Pleine Nature" />
       </a>
       <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu">{mobileMenu ? <X/> : <Menu/>}</button>
       <button
@@ -350,7 +350,7 @@ export default function App() {
 
     <main>
       <section className="hero">
-        <div><p className="eyebrow">LA COMMUNAUTÉ DES ÉDUCATEURS APN</p><h1>La sécurité<br/>se partage.</h1><p>Retrouvez, partagez et actualisez les ressources de sécurité des activités de pleine nature.</p></div>
+        <div><h1>La sécurité<br/>se partage.</h1><p>Retrouvez, partagez et actualisez les ressources de sécurité des activités de pleine nature.</p></div>
         <div className="hero-mark"><ShieldCheck size={74}/><span>PRÉVENIR · PARTAGER · PROGRESSER</span></div>
       </section>
       {message && <div className="notice" role="status">{message}<button className="notice-close" onClick={() => setMessage('')} aria-label="Fermer">×</button></div>}
